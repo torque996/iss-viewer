@@ -1,0 +1,1294 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>ISS live view</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+:root{--ink:#e9eef6;--dim:#94a1b4;--panel:rgba(7,10,16,.66);--line:rgba(255,255,255,.12);--acc:#6ad7ff;--warm:#ffb15e}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0;height:100%;background:#020305;color:var(--ink);font:14px/1.45 "IBM Plex Sans",system-ui,sans-serif;overflow:hidden}
+#c{position:fixed;inset:0;width:100%;height:100%;display:block;cursor:grab;touch-action:none}
+#c:active{cursor:grabbing}
+.panel{position:fixed;background:var(--panel);backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);border:1px solid var(--line);border-radius:12px;padding:14px 16px}
+.num{font-family:"IBM Plex Mono",ui-monospace,monospace;font-variant-numeric:tabular-nums}
+h1{margin:0;font-size:20px;font-weight:600;letter-spacing:-.01em;line-height:1.1}
+.sub{color:var(--dim);font-size:12.5px}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<canvas id="c" aria-label="Live 3D view looking down on the International Space Station above Earth"></canvas>
+
+<style>
+#info{top:16px;left:16px;width:300px;max-width:calc(100vw - 32px)}
+#info .head{display:flex;align-items:center;gap:10px;margin-bottom:10px}
+.dot{width:9px;height:9px;border-radius:50%;background:#ff5a4f;box-shadow:0 0 0 4px rgba(255,90,79,.18);flex:none}
+.dot.on{background:#4fe08a;box-shadow:0 0 0 4px rgba(79,224,138,.18)}
+dl{display:grid;grid-template-columns:92px minmax(0,1fr);gap:4px 10px;margin:0}
+dt{color:var(--dim);font-size:12.5px}
+dd{margin:0;font-size:13.5px}
+#place{font-size:15px;font-weight:500;margin:2px 0 10px}
+.sep{height:1px;background:var(--line);margin:10px 0}
+#wx b{font-weight:500}
+@media(max-width:640px){#info{width:auto;right:16px;padding:10px 12px}#info dl{grid-template-columns:80px minmax(0,1fr)}.hideSm{display:none}}
+</style>
+<section id="info" class="panel">
+  <div class="head"><span id="live" class="dot"></span><div><h1>ISS live view</h1><div class="sub num" id="utc">—</div></div></div>
+  <div class="sub">Currently over</div>
+  <div id="place">Locating…</div>
+  <dl>
+    <dt>Position</dt><dd class="num" id="pos">—</dd>
+    <dt>Altitude</dt><dd class="num" id="alt">—</dd>
+    <dt>Speed</dt><dd class="num" id="spd">—</dd>
+    <dt>Ground</dt><dd id="ground">—</dd>
+    <dt>Station</dt><dd id="sunlit">—</dd>
+    <dt>Moon</dt><dd id="moon">—</dd>
+  </dl>
+  <div class="sep"></div>
+  <div class="sub">Weather below the station</div>
+  <div id="wx">Loading…</div>
+</section>
+
+<style>
+#ctl{width:auto}
+#ctl label{display:flex;justify-content:space-between;color:var(--dim);font-size:12.5px;margin-top:10px}
+#ctl label:first-child{margin-top:0}
+input[type=range]{width:100%;accent-color:var(--acc);height:28px;margin:2px 0 0}
+.btns{display:flex;flex-wrap:wrap;gap:6px;margin-top:12px}
+button{font:inherit;font-size:12.5px;color:var(--ink);background:rgba(255,255,255,.07);border:1px solid var(--line);border-radius:8px;padding:7px 10px;min-height:34px;cursor:pointer}
+button[aria-pressed=true]{background:rgba(106,215,255,.18);border-color:rgba(106,215,255,.55)}
+button:focus-visible,input:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+
+</style>
+
+<style>
+#src{left:16px;bottom:16px;max-width:min(560px,calc(100vw - 350px));padding:10px 14px;font-size:12px;color:var(--dim)}
+#src b{color:var(--ink);font-weight:500}
+#bar{position:fixed;top:0;left:0;height:3px;width:0;background:var(--acc);transition:width .3s,opacity .6s}
+@media(max-width:640px){#src{display:none}}
+</style>
+<section id="src" class="panel">
+  <div><b>Clouds</b> <span id="srcClouds">loading geostationary infrared…</span></div>
+  <div><b>Surface</b> Esri World Imagery (Esri, Maxar, Earthstar Geographics) near the station, NASA Blue Marble elsewhere; Europe/Africa/India from VIIRS NOAA‑20 (<span id="srcViirs">—</span>) · night lights: VIIRS Black Marble</div>
+  <div><b>Sharp area</b> <span id="srcDetail">loading…</span></div>
+  <div><b>Night</b> airglow and moonlight computed · aurora from <span id="srcAur">loading NOAA forecast…</span> · lightning is simulated inside the coldest live storm tops (real storms, invented flash timing)</div>
+  <div><b>Orbit</b> <span id="srcTle">—</span> · drag to tilt/rotate, scroll to zoom, double‑click to reset</div>
+</section>
+<div id="bar"></div>
+
+<style>
+#rcol{position:fixed;top:16px;right:16px;bottom:16px;width:300px;display:flex;flex-direction:column;gap:10px;overflow-y:auto;pointer-events:none;scrollbar-width:thin}
+#rcol>*{pointer-events:auto;flex:none}
+#rcol #ctl{margin-top:auto}
+#rcol .panel{position:static}
+#music .mrow{display:flex;align-items:center;gap:8px;margin:8px 0 6px}
+#music select{flex:1;font:inherit;font-size:13px;color:var(--ink);background:rgba(255,255,255,.07);border:1px solid var(--line);border-radius:8px;padding:6px 8px;min-height:34px}
+#music select option{background:#0b0f17}
+#music button{display:grid;place-items:center;width:38px;height:34px;padding:0;flex:none}
+#music button:disabled{opacity:.35;cursor:default}
+#music input[type=range]{flex:1}
+#mNow{font-size:14px;font-weight:500}
+#mCredit{font-size:11.5px;margin-top:6px;color:var(--dim);line-height:1.4}
+#rcol .k{color:var(--dim);font-size:12.5px}
+#stopName{font-size:20px;font-weight:600;line-height:1.15;margin:2px 0 2px;letter-spacing:-.01em}
+#stopEta{font-size:26px;font-weight:500;color:var(--acc);margin:6px 0 2px}
+#stopThen{margin-top:8px;padding-top:8px;border-top:1px solid var(--line);font-size:12.5px;color:var(--dim)}
+#stopLabel{position:fixed;left:0;top:0;pointer-events:none;font-size:12px;font-weight:500;color:#fff;background:rgba(7,10,16,.7);border:1px solid rgba(106,215,255,.5);border-radius:6px;padding:2px 7px;white-space:nowrap;transform:translate(-50%,-150%);display:none}
+#exitImm{position:fixed;top:16px;right:16px;opacity:0;pointer-events:none;transition:opacity .5s;background:rgba(7,10,16,.55);backdrop-filter:blur(6px)}
+body.imm #exitImm.show{opacity:1;pointer-events:auto}
+body.imm .panel,body.imm #bar,body.imm #stopLabel{display:none!important}
+body.imm #c{cursor:default}
+@media(max-width:640px){#rcol{left:16px;right:16px;width:auto;top:auto;max-height:58vh}#rcol .panel{padding:10px 12px}#rcol #ctl{margin-top:0}#stopThen,#mCredit,#mBy{display:none}#info dl,#info .sep,#info .sub:not(.num),#wx{display:none}}
+</style>
+<div id="rcol">
+<section id="stop" class="panel" aria-live="polite">
+  <div class="k" id="stopKind">Next stop</div>
+  <div id="stopName">Calculating…</div>
+  <div class="k" id="stopWhere"></div>
+  <div class="num" id="stopEta"></div>
+  <div class="k" id="stopHow"></div>
+  <div id="stopThen"></div>
+</section>
+<section id="music" class="panel" aria-label="Music">
+  <div class="mrow" style="margin-top:0">
+    <label class="k" for="mCh" style="flex:none">Music</label>
+    <select id="mCh"><option value="orch">The Planets · orchestral</option><option value="synth">Synth drift · generative</option><option value="deep">Deep space · Saturn signals</option></select>
+  </div>
+  <div id="mNow">Paused</div>
+  <div class="k" id="mBy"></div>
+  <div class="mrow"><button id="mPlay" aria-label="Play music"></button><button id="mNext" aria-label="Next track"></button><input id="mVol" type="range" min="0" max="100" value="60" aria-label="Music volume"></div>
+  <div id="mCredit"></div>
+</section>
+<section id="ctl" class="panel">
+  <label for="zoom"><span>Camera height above ISS</span><span class="num" id="zoomv"></span></label>
+  <input id="zoom" type="range" min="0" max="1000" value="768">
+  <label for="size"><span>Station size</span><span class="num" id="sizev"></span></label>
+  <input id="size" type="range" min="0" max="1000" value="676">
+  <div class="btns">
+    <button id="bHead" aria-pressed="true">Heading up</button>
+    <button id="bTop">Top-down</button>
+    <button id="bClouds" aria-pressed="true">Live clouds</button>
+    <button id="bGeo" aria-pressed="true">True-colour clouds</button>
+    <button id="bEsri" aria-pressed="true">Esri terrain</button>
+    <button id="bTrack" aria-pressed="true">Ground track</button>
+    <button id="bTrue">True scale close-up</button>
+    <button id="bAur" aria-pressed="true">Aurora</button>
+    <button id="bLight" aria-pressed="true">Lightning</button>
+    <button id="bUnits" aria-pressed="false">Units: metric</button>
+    <button id="bImm">Immersion mode (I)</button>
+  </div>
+</section>
+</div>
+<div id="stopLabel"></div>
+<button id="exitImm">Exit immersion (I or Esc) · M plays or pauses music</button>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/satellite.js@5.0.0/dist/satellite.min.js"></script>
+<script>
+{
+const $ = id => document.getElementById(id);
+const DEG = Math.PI / 180, RE = 6371;
+const GIBS = 'https://gibs.earthdata.nasa.gov/wmts/epsg4326/best/';
+const TW = 4096, TH = 2048, COLS = 10, ROWS = 5;
+const FALLBACK_TLE = ['1 25544U 98067A   26347.83891784  .00004977  00000+0  95561-4 0  9996',
+                      '2 25544  51.6312 130.9590 0007120 126.1271 234.0378 15.49864811599600'];
+
+/* ---------- units ---------- */
+let imperial = false;
+try { const u = localStorage.getItem('issUnits'); imperial = u ? u === 'imperial' : /^en-US$|-(US|LR|MM)$/i.test(navigator.language || ''); } catch (e) {}
+const fmtLen = km => imperial
+  ? (km < 1.609 ? Math.round(km * 3280.84).toLocaleString() + ' ft' : (km / 1.609344 < 10 ? (km / 1.609344).toFixed(1) : Math.round(km / 1.609344).toLocaleString()) + ' mi')
+  : (km < 1 ? Math.round(km * 1000) + ' m' : (km < 10 ? km.toFixed(1) : Math.round(km).toLocaleString()) + ' km');
+const fmtAlt = km => imperial ? (km / 1.609344).toFixed(1) + ' mi' : km.toFixed(1) + ' km';
+const fmtSpd = kmh => imperial ? Math.round(kmh / 1.609344).toLocaleString() + ' mph' : Math.round(kmh).toLocaleString() + ' km/h';
+const fmtTemp = c => imperial ? Math.round(c * 9 / 5 + 32) + '°F' : Math.round(c) + '°C';
+const fmtRain = mm => imperial ? (mm / 25.4).toFixed(2) + ' in' : mm + ' mm';
+
+/* ---------- renderer / scene ---------- */
+const renderer = new THREE.WebGLRenderer({ canvas: $('c'), antialias: true, logarithmicDepthBuffer: true });
+renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+const scene = new THREE.Scene();
+const camera = new THREE.PerspectiveCamera(50, 1, 1e-5, 200);
+function resize() { renderer.setSize(innerWidth, innerHeight, false); camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); }
+addEventListener('resize', resize); resize();
+
+function ll2v(lat, lon, r = 1) {
+  const la = lat * DEG, lo = lon * DEG;
+  return new THREE.Vector3(r * Math.cos(la) * Math.cos(lo), r * Math.sin(la), -r * Math.cos(la) * Math.sin(lo));
+}
+
+/* ---------- textures: global layers + a sharp "detail" patch around the station ---------- */
+function mkCanvas(w, h, fill) { const c = document.createElement('canvas'); c.width = w; c.height = h; if (fill) { const x = c.getContext('2d'); x.fillStyle = fill; x.fillRect(0, 0, w, h); } return c; }
+const maxAniso = renderer.capabilities.getMaxAnisotropy();
+function mkTex(c) { const t = new THREE.CanvasTexture(c); t.anisotropy = maxAniso; return t; }
+const tex = { day: mkTex(mkCanvas(64, 32, '#0a1c33')), night: mkTex(mkCanvas(64, 32, '#000')), viirs: mkTex(mkCanvas(64, 32)), cloud: mkTex(mkCanvas(64, 32, '#000')), geo: mkTex(mkCanvas(64, 32)) };
+for (const t of Object.values(tex)) t.wrapS = THREE.RepeatWrapping;
+function setTex(t, canvas) { t.image = canvas; t.needsUpdate = true; }
+const DL = {};
+for (const k of ['S', 'V', 'I', 'G', 'N']) DL[k] = { tex: mkTex(mkCanvas(1, 1)), win: new THREE.Vector4(0, 0, 0, 0) };
+function setDetail(k, canvas, w) { setTex(DL[k].tex, canvas); DL[k].win.set(w.lon0, w.lat1, w.lonSpan, w.latSpan); }
+
+/* ---------- earth ---------- */
+const sunDir = new THREE.Vector3(1, 0, 0), moonDir = new THREE.Vector3(0, 0, 1);
+const uTime = { value: 0 };
+const earthMat = new THREE.ShaderMaterial({
+  uniforms: {
+    dayT: { value: tex.day }, nightT: { value: tex.night }, viirsT: { value: tex.viirs }, cloudT: { value: tex.cloud }, geoT: { value: tex.geo },
+    dS: { value: DL.S.tex }, dV: { value: DL.V.tex }, dI: { value: DL.I.tex }, dG: { value: DL.G.tex }, dN: { value: DL.N.tex },
+    wS: { value: DL.S.win }, wV: { value: DL.V.win }, wI: { value: DL.I.win }, wG: { value: DL.G.win }, wN: { value: DL.N.win },
+    sunDir: { value: sunDir }, cloudsOn: { value: 1 }, geoOn: { value: 1 },
+    moonDir: { value: moonDir }, moonPhase: { value: 0 }, uTime, lightOn: { value: 1 }
+  },
+  vertexShader: `
+    #include <common>
+    #include <logdepthbuf_pars_vertex>
+    varying vec2 vUv; varying vec3 vN; varying vec3 vW;
+    void main(){ vUv=uv; vN=normalize(position); vec4 w=modelMatrix*vec4(position,1.); vW=w.xyz;
+      gl_Position=projectionMatrix*viewMatrix*w;
+      #include <logdepthbuf_vertex>
+    }`,
+  fragmentShader: `
+    #include <common>
+    #include <logdepthbuf_pars_fragment>
+    uniform sampler2D dayT,nightT,viirsT,cloudT,geoT,dS,dV,dI,dG,dN;
+    uniform vec4 wS,wV,wI,wG,wN; uniform vec3 sunDir,moonDir; uniform float cloudsOn,geoOn,moonPhase,uTime,lightOn;
+    varying vec2 vUv; varying vec3 vN; varying vec3 vW;
+    vec4 det(sampler2D t, vec4 w, float lat, float lon, out float m){
+      if(w.z<=0.){ m=0.; return vec4(0.); }
+      float x=mod(lon-w.x+720.,360.)/w.z, y=(w.y-lat)/w.w;
+      m=smoothstep(0.,.06,x)*(1.-smoothstep(.94,1.,x))*smoothstep(0.,.06,y)*(1.-smoothstep(.94,1.,y));
+      return texture2D(t,vec2(x,1.-y));
+    }
+    void main(){
+      #include <logdepthbuf_fragment>
+      vec3 n=normalize(vN); vec3 V=normalize(cameraPosition-vW);
+      float mu=dot(n,sunDir);
+      float la=asin(clamp(n.y,-1.,1.)), lo=atan(-n.z,n.x);
+      float lat=degrees(la), lon=degrees(lo);
+      vec3 bm=texture2D(dayT,vUv).rgb; vec4 vi=texture2D(viirsT,vUv); vec4 cl=texture2D(cloudT,vUv);
+      vec4 geo=texture2D(geoT,vUv); vec3 L=texture2D(nightT,vUv).rgb;
+      float m; vec4 d;
+      d=det(dS,wS,lat,lon,m); bm=mix(bm,d.rgb,m*d.a);
+      d=det(dV,wV,lat,lon,m); vi=mix(vi,d,m);
+      d=det(dI,wI,lat,lon,m); cl=mix(cl,d,m*d.a);
+      d=det(dG,wG,lat,lon,m); geo=mix(geo,d,m);
+      d=det(dN,wN,lat,lon,m); L=mix(L,d.rgb,m*d.a);
+      float cov=cl.g*cloudsOn;
+      float vw=vi.a*(1.-cov)*cloudsOn;
+      vec3 surf=mix(bm,vi.rgb,vw);
+      float ir=cl.r;
+      float cloud=smoothstep(0.47,0.80,ir)*cov;
+      // true-colour clouds from GeoColor (daytime): bright, grey pixels are cloud; clear ground keeps the sharp terrain
+      float geoW=geo.a*geoOn*cloudsOn*smoothstep(0.08,0.30,mu);
+      float gl=dot(geo.rgb,vec3(.3,.59,.11)), gs=max(geo.r,max(geo.g,geo.b))-min(geo.r,min(geo.g,geo.b));
+      float gc=smoothstep(.26,.55,gl)*(1.-smoothstep(.10,.28,gs));
+      cloud=mix(cloud,gc,geoW);
+      vec3 cloudCol=vec3(0.93,0.95,0.98)*(0.80+0.2*smoothstep(0.6,0.95,ir));
+      cloudCol=mix(cloudCol,min(geo.rgb*1.3,vec3(1.)),geoW);
+      // soft cloud shadows: sample cloud a little toward the sun
+      vec3 east=vec3(-sin(lo),0.,-cos(lo)), north=vec3(-sin(la)*cos(lo),cos(la),sin(la)*sin(lo));
+      vec2 sOff=vec2(dot(sunDir,east)/(6.2832*max(cos(la),.2)),dot(sunDir,north)/3.1416)*0.0014/max(mu,.15);
+      float sh=smoothstep(0.47,0.80,texture2D(cloudT,vUv+sOff).r)*cov*(1.-geoW);
+      surf*=1.-sh*0.35;
+      vec3 day=mix(surf,cloudCol,cloud);
+      float lit=smoothstep(-0.06,0.22,mu);
+      float diff=clamp(mu,0.,1.)*0.9+0.1*lit;
+      float tw=smoothstep(-0.12,0.,mu)*(1.-smoothstep(0.,0.22,mu));
+      vec3 col=day*diff*mix(vec3(1.),vec3(1.,.58,.32),tw*.65)*1.3;
+      float ocean=step(bm.r+0.03,bm.b)*(1.-cloud)*(1.-vw);
+      vec3 H=normalize(V+sunDir);
+      col+=vec3(1.,.93,.8)*pow(max(dot(n,H),0.),70.)*0.55*ocean*lit;
+      float night=1.-smoothstep(-0.16,0.03,mu);
+      vec3 lights=L*L*vec3(1.6,1.3,.85)*(1.-cloud*.8);
+      vec3 nc=lights+vec3(.05,.06,.08)*cloud+bm*0.03;
+      col+=nc*night;
+      // moonlight on clouds, land and ocean (with moon glint)
+      float ml=max(dot(n,moonDir),0.)*moonPhase*night;
+      col+=(surf*0.07+cloudCol*cloud*0.24)*vec3(.72,.82,1.)*ml;
+      vec3 Hm=normalize(V+moonDir);
+      col+=vec3(.75,.82,1.)*pow(max(dot(n,Hm),0.),220.)*0.4*ocean*ml;
+      // simulated lightning: real cold storm tops (live infrared), invented flash timing
+      vec2 g=vec2(lon,lat)/0.35, ci=floor(g), fp=fract(g);
+      float h1=fract(sin(dot(ci,vec2(127.1,311.7)))*43758.5453);
+      float h2=fract(sin(dot(ci,vec2(269.5,183.3)))*43758.5453);
+      float h3=fract(sin(dot(ci,vec2(419.2,371.9)))*43758.5453);
+      float P=2.5+7.*h1, tt=mod(uTime+h2*P,P);
+      float fl=exp(-tt*22.)+0.7*exp(-abs(tt-0.16)*40.)+0.4*exp(-abs(tt-0.33)*45.);
+      float dd=length(fp-vec2(.25+.5*h2,.25+.5*h3));
+      float storm=smoothstep(0.86,0.95,ir)*cov*step(0.35,h3)*lightOn;
+      col+=vec3(.78,.85,1.)*fl*exp(-dd*dd*14.)*storm*(0.06+1.7*night);
+      float fr=pow(1.-max(dot(n,V),0.),3.);
+      col+=vec3(.05,.11,.22)*lit*(1.-cloud*.6)*(.7+fr);
+      col+=vec3(.3,.55,1.)*fr*.55*lit;
+      gl_FragColor=vec4(col,1.);
+    }`
+});
+const earth = new THREE.Mesh(new THREE.SphereGeometry(1, 256, 128), earthMat);
+scene.add(earth);
+
+const atmoMat = new THREE.ShaderMaterial({
+  uniforms: { sunDir: { value: sunDir } }, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
+  vertexShader: `#include <common>
+    #include <logdepthbuf_pars_vertex>
+    varying vec3 vN; varying vec3 vW;
+    void main(){ vN=normalize(position); vec4 w=modelMatrix*vec4(position,1.); vW=w.xyz; gl_Position=projectionMatrix*viewMatrix*w;
+    #include <logdepthbuf_vertex>
+    }`,
+  fragmentShader: `#include <common>
+    #include <logdepthbuf_pars_fragment>
+    uniform vec3 sunDir; varying vec3 vN; varying vec3 vW;
+    void main(){
+      #include <logdepthbuf_fragment>
+      vec3 n=normalize(vN); vec3 V=normalize(cameraPosition-vW);
+      float f=1.-abs(dot(n,V)); float a=pow(f,6.);
+      float dn=dot(n,sunDir), s=smoothstep(-0.35,0.3,dn);
+      vec3 c=vec3(.35,.62,1.)*s*a*1.2;
+      // airglow: thin green (557.7 nm oxygen) band with a faint orange layer, night side only
+      float ng=1.-smoothstep(-0.25,0.05,dn);
+      c+=(vec3(.30,.85,.38)*pow(f,18.)*0.6+vec3(.95,.45,.2)*pow(f,45.)*0.3)*ng;
+      gl_FragColor=vec4(c,1.);
+    }`
+});
+scene.add(new THREE.Mesh(new THREE.SphereGeometry(1.016, 128, 64), atmoMat));
+
+{ // stars
+  const n = 4000, p = new Float32Array(n * 3);
+  for (let i = 0; i < n; i++) { const v = new THREE.Vector3(Math.random() - .5, Math.random() - .5, Math.random() - .5).normalize().multiplyScalar(120); p.set([v.x, v.y, v.z], i * 3); }
+  const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(p, 3));
+  scene.add(new THREE.Points(g, new THREE.PointsMaterial({ color: 0xcfd8ff, size: 1.3, sizeAttenuation: false, transparent: true, opacity: .8 })));
+}
+
+/* ---------- lights ---------- */
+const sun = new THREE.DirectionalLight(0xfff6ea, 2.1); scene.add(sun);
+const earthshine = new THREE.DirectionalLight(0x9fc4ff, 0.3); scene.add(earthshine);
+scene.add(new THREE.AmbientLight(0x404858, 0.35));
+
+
+/* ---------- ISS model (meters; x = velocity, y = zenith, z = x × y) ---------- */
+function cellTexture() {
+  const c = document.createElement('canvas'); c.width = 64; c.height = 256; const x = c.getContext('2d');
+  x.fillStyle = '#1b2a55'; x.fillRect(0, 0, 64, 256);
+  x.strokeStyle = '#c9a85a'; x.lineWidth = 1.2;
+  for (let i = 0; i <= 64; i += 16) { x.beginPath(); x.moveTo(i, 0); x.lineTo(i, 256); x.stroke(); }
+  for (let j = 0; j <= 256; j += 8) { x.strokeStyle = j % 64 ? 'rgba(120,150,220,.35)' : '#c9a85a'; x.beginPath(); x.moveTo(0, j); x.lineTo(64, j); x.stroke(); }
+  const t = new THREE.CanvasTexture(c); t.anisotropy = maxAniso; return t;
+}
+const sarjPort = new THREE.Group(), sarjStbd = new THREE.Group();
+function buildISS() {
+  const g = new THREE.Group();
+  const white = new THREE.MeshStandardMaterial({ color: 0xeeeeea, roughness: .65, metalness: .1 });
+  const metal = new THREE.MeshStandardMaterial({ color: 0xb9b6ad, roughness: .45, metalness: .55 });
+  const solar = new THREE.MeshStandardMaterial({ map: cellTexture(), roughness: .3, metalness: .5, side: THREE.DoubleSide });
+  const rad = new THREE.MeshStandardMaterial({ color: 0xf7f7f2, roughness: .85, side: THREE.DoubleSide });
+  const box = (sx, sy, sz, m, x, y, z, parent = g) => { const o = new THREE.Mesh(new THREE.BoxGeometry(sx, sy, sz), m); o.position.set(x, y, z); parent.add(o); return o; };
+  const cyl = (r, len, m, x, y, z, axis) => { const o = new THREE.Mesh(new THREE.CylinderGeometry(r, r, len, 20), m); o.position.set(x, y, z); if (axis === 'x') o.rotation.z = Math.PI / 2; if (axis === 'z') o.rotation.x = Math.PI / 2; g.add(o); return o; };
+  // pressurized modules along the velocity axis
+  cyl(2.2, 26, white, 9, 0, 0, 'x');          // Unity / Destiny / Harmony
+  cyl(1.3, 4, metal, 24, 0, 0, 'x');          // PMA / docking port
+  cyl(2.2, 7, white, 19, 0, 5.5, 'z');        // Columbus
+  cyl(2.2, 11, white, 19, 0, -7.5, 'z');      // Kibo
+  box(5, 1, 5, metal, 19, 0, -15.5);          // Kibo exposed facility
+  cyl(2.05, 13, white, -10.5, 0, 0, 'x');     // Zarya
+  cyl(2.1, 13, white, -23.5, 0, 0, 'x');      // Zvezda
+  cyl(1.4, 7, metal, -33.5, 0, 0, 'x');       // docked vehicle
+  for (const s of [1, -1]) box(1.6, .08, 13, solar, -25, 0, s * 9.5); // Zvezda wings
+  // main truss above the lab
+  box(4.5, 3.6, 110, metal, 2, 4.6, 0);
+  // radiators
+  for (const s of [1, -1]) { const r = box(3.2, .15, 22, rad, -4, 2.4, s * 20); r.rotation.x = s * .25; r.position.z = s * 18; r.scale.set(1, 1, .55); }
+  // 4 solar array pairs on two rotating joints (SARJ)
+  for (const [grp, s] of [[sarjStbd, 1], [sarjPort, -1]]) {
+    grp.position.set(2, 4.6, 0); g.add(grp);
+    for (const z of [34, 50]) for (const dir of [1, -1]) {
+      box(35, .12, 11.6, solar, dir * 20.5, 0, s * z, grp);
+      box(35, .3, .5, metal, dir * 20.5, 0, s * z, grp); // mast
+    }
+  }
+  return g;
+}
+const iss = buildISS(); scene.add(iss);
+
+/* ---------- aurora: NOAA OVATION forecast drawn on stacked shells 100–260 km up ---------- */
+const aurC = mkCanvas(360, 181, '#000'), aurTex = new THREE.CanvasTexture(aurC);
+aurTex.wrapS = THREE.RepeatWrapping; aurTex.generateMipmaps = false; aurTex.minFilter = THREE.LinearFilter;
+const aurOn = { value: 1 };
+const shellVS = `#include <common>
+    #include <logdepthbuf_pars_vertex>
+    varying vec3 vN; varying vec3 vW;
+    void main(){ vN=normalize(position); vec4 w=modelMatrix*vec4(position,1.); vW=w.xyz; gl_Position=projectionMatrix*viewMatrix*w;
+    #include <logdepthbuf_vertex>
+    }`;
+Array.from({ length: 14 }, (_, i) => 100 + i * 12).forEach((km, i, arr) => scene.add(new THREE.Mesh(new THREE.SphereGeometry(1 + km / RE, 192, 96), new THREE.ShaderMaterial({
+  uniforms: { aurT: { value: aurTex }, sunDir: { value: sunDir }, uTime, aurOn, layer: { value: i / (arr.length - 1) } },
+  transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, vertexShader: shellVS,
+  fragmentShader: `#include <common>
+    #include <logdepthbuf_pars_fragment>
+    uniform sampler2D aurT; uniform vec3 sunDir; uniform float uTime,aurOn,layer; varying vec3 vN; varying vec3 vW;
+    void main(){
+      #include <logdepthbuf_fragment>
+      vec3 n=normalize(vN);
+      float lat=degrees(asin(clamp(n.y,-1.,1.))), lon=degrees(atan(-n.z,n.x));
+      float a=texture2D(aurT,vec2(fract((lon+.5)/360.),(lat+90.5)/181.)).r;
+      float I=smoothstep(0.03,0.4,a)*aurOn;
+      float dark=1.-smoothstep(-0.14,0.,dot(n,sunDir));
+      float rays=clamp(0.5+0.5*sin(lon*3.7+2.*sin(lat*1.3+uTime*0.05)+uTime*0.3)*sin(lon*7.1-uTime*0.5+lat*0.5),0.,1.);
+      rays=0.35+0.65*rays*rays;
+      vec3 c=mix(vec3(.25,1.,.45),vec3(.9,.25,.4),smoothstep(0.55,1.,layer));
+      float fall=(1.-layer)*(1.-layer)*0.9+0.1;
+      vec3 V=normalize(cameraPosition-vW);
+      float graze=1./max(abs(dot(n,V)),0.25);
+      gl_FragColor=vec4(c*I*dark*rays*fall*graze*0.036,1.);
+    }`
+}))));
+async function loadAurora() {
+  try {
+    const j = await (await fetch('https://services.swpc.noaa.gov/json/ovation_aurora_latest.json')).json();
+    const img = new ImageData(360, 181);
+    for (const [lo, la, v] of j.coordinates) { const x = ((Math.round(lo) % 360) + 360) % 360, y = 90 - Math.round(la); if (y < 0 || y > 180) continue; const k = (y * 360 + x) * 4; img.data[k] = Math.min(255, v * 2.55); img.data[k + 3] = 255; }
+    aurC.getContext('2d').putImageData(img, 0, 0); aurTex.needsUpdate = true;
+    $('srcAur').textContent = 'the NOAA SWPC OVATION forecast for ' + String(j['Forecast Time']).slice(11, 16) + ' UTC';
+  } catch (e) { $('srcAur').textContent = 'NOAA (forecast unavailable right now)'; }
+}
+
+/* ---------- the Moon (true size and distance, lit by the sun) ---------- */
+const moonMesh = new THREE.Mesh(new THREE.SphereGeometry(1737.4 / RE, 64, 32), new THREE.ShaderMaterial({
+  uniforms: { sunDir: { value: sunDir } }, vertexShader: shellVS,
+  fragmentShader: `#include <common>
+    #include <logdepthbuf_pars_fragment>
+    uniform vec3 sunDir; varying vec3 vN; varying vec3 vW;
+    void main(){
+      #include <logdepthbuf_fragment>
+      vec3 n=normalize(vN);
+      float al=0.55+0.13*sin(n.x*9.)*sin(n.y*7.+1.)*sin(n.z*8.+2.)-0.1*smoothstep(.3,.9,sin(n.x*4.+n.y*3.)*sin(n.z*5.-1.));
+      gl_FragColor=vec4(vec3(al)*vec3(1.,.98,.95)*max(dot(n,sunDir),0.)*1.5,1.);
+    }`
+}));
+scene.add(moonMesh);
+
+/* ---------- next stop: cities and landmarks along the coming ground track ---------- */
+const PLACES = `Tokyo|Japan|35.68|139.69|c
+Mount Fuji|Japan|35.36|138.73|l
+Osaka|Japan|34.69|135.50|c
+Seoul|South Korea|37.57|126.98|c
+Beijing|China|39.90|116.40|c
+Shanghai|China|31.23|121.47|c
+Guangzhou|China|23.13|113.26|c
+Hong Kong|China|22.32|114.17|c
+Chengdu|China|30.66|104.07|c
+Wuhan|China|30.59|114.31|c
+Xi’an|China|34.34|108.94|c
+Three Gorges Dam|China|30.82|111.00|l
+Gobi Desert|Mongolia and China|43.00|105.00|l
+Ulaanbaatar|Mongolia|47.89|106.91|c
+Lake Baikal|Russia|53.50|108.20|l
+Taipei|Taiwan|25.03|121.57|c
+Manila|Philippines|14.60|120.98|c
+Mariana Trench (Challenger Deep)|Pacific Ocean|11.35|142.20|l
+Guam|USA|13.44|144.79|l
+Hanoi|Vietnam|21.03|105.85|c
+Ho Chi Minh City|Vietnam|10.82|106.63|c
+Angkor Wat|Cambodia|13.41|103.87|l
+Bangkok|Thailand|13.76|100.50|c
+Yangon|Myanmar|16.84|96.17|c
+Kuala Lumpur|Malaysia|3.14|101.69|c
+Singapore|Singapore|1.35|103.82|c
+Mount Kinabalu|Borneo, Malaysia|6.08|116.56|l
+Jakarta|Indonesia|-6.21|106.85|c
+Krakatoa|Indonesia|-6.10|105.42|l
+Surabaya|Indonesia|-7.26|112.75|c
+Bali|Indonesia|-8.34|115.09|l
+Port Moresby|Papua New Guinea|-9.44|147.18|c
+Dhaka|Bangladesh|23.81|90.41|c
+Kolkata|India|22.57|88.36|c
+Delhi|India|28.61|77.21|c
+Taj Mahal|Agra, India|27.18|78.04|l
+Mumbai|India|19.08|72.88|c
+Bengaluru|India|12.97|77.59|c
+Chennai|India|13.08|80.27|c
+Hyderabad|India|17.39|78.49|c
+Colombo|Sri Lanka|6.93|79.86|c
+Maldives|Indian Ocean|3.20|73.20|l
+Kathmandu|Nepal|27.72|85.32|c
+Mount Everest|Nepal and China|27.99|86.93|l
+Karachi|Pakistan|24.86|67.01|c
+Lahore|Pakistan|31.55|74.34|c
+Kabul|Afghanistan|34.53|69.17|c
+Tashkent|Uzbekistan|41.30|69.24|c
+Almaty|Kazakhstan|43.24|76.89|c
+Astana|Kazakhstan|51.17|71.43|c
+Baikonur Cosmodrome|Kazakhstan|45.96|63.31|l
+Aral Sea|Kazakhstan and Uzbekistan|45.00|60.00|l
+Caspian Sea|Central Asia|41.50|50.50|l
+Tehran|Iran|35.69|51.39|c
+Baghdad|Iraq|33.31|44.36|c
+Riyadh|Saudi Arabia|24.71|46.68|c
+Jeddah|Saudi Arabia|21.49|39.19|c
+Dubai|UAE|25.20|55.27|c
+Doha|Qatar|25.29|51.53|c
+Muscat|Oman|23.59|58.41|c
+Socotra|Yemen|12.50|53.90|l
+Istanbul|Türkiye|41.01|28.98|c
+Ankara|Türkiye|39.93|32.86|c
+Tel Aviv|Israel|32.09|34.78|c
+Dead Sea|Israel and Jordan|31.50|35.50|l
+Suez Canal|Egypt|30.60|32.33|l
+Cairo and the Pyramids of Giza|Egypt|30.04|31.24|c
+Alexandria|Egypt|31.20|29.92|c
+Khartoum|Sudan|15.50|32.56|c
+Addis Ababa|Ethiopia|9.03|38.74|c
+Nairobi|Kenya|-1.29|36.82|c
+Mount Kilimanjaro|Tanzania|-3.07|37.35|l
+Lake Victoria|East Africa|-1.00|33.00|l
+Kampala|Uganda|0.35|32.58|c
+Dar es Salaam|Tanzania|-6.79|39.21|c
+Kinshasa|DR Congo|-4.44|15.27|c
+Luanda|Angola|-8.84|13.23|c
+Lake Chad|Chad|13.20|14.40|l
+Tibesti Mountains|Chad|21.00|17.50|l
+Lagos|Nigeria|6.52|3.38|c
+Abuja|Nigeria|9.08|7.40|c
+Accra|Ghana|5.60|-0.19|c
+Abidjan|Côte d’Ivoire|5.36|-4.01|c
+Dakar|Senegal|14.72|-17.47|c
+Eye of the Sahara (Richat Structure)|Mauritania|21.12|-11.40|l
+Casablanca|Morocco|33.57|-7.59|c
+Algiers|Algeria|36.75|3.06|c
+Tunis|Tunisia|36.81|10.18|c
+Johannesburg|South Africa|-26.20|28.05|c
+Cape Town|South Africa|-33.92|18.42|c
+Durban|South Africa|-29.86|31.02|c
+Sossusvlei, Namib Desert|Namibia|-24.73|15.29|l
+Okavango Delta|Botswana|-19.30|22.90|l
+Victoria Falls|Zambia and Zimbabwe|-17.92|25.86|l
+Harare|Zimbabwe|-17.83|31.05|c
+Lusaka|Zambia|-15.39|28.32|c
+Antananarivo|Madagascar|-18.88|47.51|c
+Mauritius|Indian Ocean|-20.20|57.50|l
+Kerguelen Islands|Southern Indian Ocean|-49.35|70.22|l
+Moscow|Russia|55.76|37.62|c
+Kyiv|Ukraine|50.45|30.52|c
+Warsaw|Poland|52.23|21.01|c
+Berlin|Germany|52.52|13.40|c
+Prague|Czechia|50.08|14.44|c
+Vienna|Austria|48.21|16.37|c
+Budapest|Hungary|47.50|19.04|c
+Bucharest|Romania|44.43|26.10|c
+Athens|Greece|37.98|23.73|c
+Rome|Italy|41.90|12.50|c
+Mount Etna|Sicily, Italy|37.75|14.99|l
+Milan|Italy|45.46|9.19|c
+Mont Blanc|France and Italy|45.83|6.86|l
+Munich|Germany|48.14|11.58|c
+Zurich|Switzerland|47.38|8.54|c
+Paris|France|48.86|2.35|c
+London|United Kingdom|51.51|-0.13|c
+Amsterdam|Netherlands|52.37|4.90|c
+Brussels|Belgium|50.85|4.35|c
+Dublin|Ireland|53.35|-6.26|c
+Barcelona|Spain|41.39|2.17|c
+Madrid|Spain|40.42|-3.70|c
+Lisbon|Portugal|38.72|-9.14|c
+Strait of Gibraltar|Spain and Morocco|35.97|-5.60|l
+Azores|Portugal|38.70|-27.20|l
+Canary Islands|Spain|28.30|-16.50|l
+Cape Verde|Atlantic Ocean|15.10|-23.60|l
+Ascension Island|South Atlantic|-7.95|-14.36|l
+Saint Helena|South Atlantic|-15.97|-5.70|l
+Tristan da Cunha|South Atlantic|-37.10|-12.28|l
+Bermuda|Atlantic Ocean|32.30|-64.78|l
+New York City|USA|40.71|-74.01|c
+Washington, D.C.|USA|38.91|-77.04|c
+Boston|USA|42.36|-71.06|c
+Philadelphia|USA|39.95|-75.17|c
+Toronto|Canada|43.65|-79.38|c
+Montreal|Canada|45.50|-73.57|c
+Chicago|USA|41.88|-87.63|c
+Detroit|USA|42.33|-83.05|c
+Minneapolis|USA|44.98|-93.27|c
+Atlanta|USA|33.75|-84.39|c
+Cape Canaveral|Florida, USA|28.39|-80.60|l
+Miami|USA|25.76|-80.19|c
+Bahamas|Caribbean|24.25|-76.00|l
+Havana|Cuba|23.11|-82.37|c
+New Orleans|USA|29.95|-90.07|c
+Houston|USA|29.76|-95.37|c
+Dallas|USA|32.78|-96.80|c
+Denver|USA|39.74|-104.99|c
+Yellowstone|USA|44.43|-110.59|l
+Salt Lake City|USA|40.76|-111.89|c
+Grand Canyon|USA|36.10|-112.11|l
+Phoenix|USA|33.45|-112.07|c
+Las Vegas|USA|36.17|-115.14|c
+Los Angeles|USA|34.05|-118.24|c
+San Diego|USA|32.72|-117.16|c
+San Francisco|USA|37.77|-122.42|c
+Seattle|USA|47.61|-122.33|c
+Vancouver|Canada|49.28|-123.12|c
+Calgary|Canada|51.05|-114.07|c
+Honolulu|Hawaii, USA|21.31|-157.86|c
+Kīlauea volcano|Hawaii, USA|19.41|-155.29|l
+Midway Atoll|Pacific Ocean|28.20|-177.37|l
+Kiritimati (Christmas Island)|Kiribati|1.87|-157.40|l
+Mexico City|Mexico|19.43|-99.13|c
+Guadalajara|Mexico|20.66|-103.35|c
+Monterrey|Mexico|25.69|-100.32|c
+Guatemala City|Guatemala|14.63|-90.51|c
+Panama Canal|Panama|8.98|-79.52|l
+Galápagos Islands|Ecuador|-0.50|-90.50|l
+Bogotá|Colombia|4.71|-74.07|c
+Caracas|Venezuela|10.48|-66.90|c
+Kourou spaceport|French Guiana|5.24|-52.77|l
+Quito|Ecuador|-0.18|-78.47|c
+Lima|Peru|-12.05|-77.04|c
+Lake Titicaca|Peru and Bolivia|-15.80|-69.40|l
+La Paz|Bolivia|-16.49|-68.12|c
+Atacama Desert|Chile|-23.50|-69.00|l
+Santiago|Chile|-33.45|-70.67|c
+Aconcagua|Argentina|-32.65|-70.01|l
+Buenos Aires|Argentina|-34.60|-58.38|c
+Montevideo|Uruguay|-34.90|-56.16|c
+Iguazu Falls|Argentina and Brazil|-25.69|-54.44|l
+São Paulo|Brazil|-23.55|-46.63|c
+Rio de Janeiro|Brazil|-22.91|-43.17|c
+Brasília|Brazil|-15.79|-47.88|c
+Salvador|Brazil|-12.97|-38.50|c
+Recife|Brazil|-8.05|-34.88|c
+Manaus|Brazil|-3.12|-60.02|c
+Mouth of the Amazon|Brazil|-0.50|-50.00|l
+Patagonian Ice Fields|Chile and Argentina|-49.50|-73.50|l
+Strait of Magellan|Chile|-53.00|-70.50|l
+Falkland Islands|South Atlantic|-51.70|-59.00|l
+Easter Island|Chile|-27.11|-109.35|l
+Point Nemo (farthest point from land)|South Pacific|-48.88|-123.39|l
+Pitcairn Islands|South Pacific|-25.07|-130.10|l
+Tahiti|French Polynesia|-17.65|-149.43|l
+Samoa|South Pacific|-13.80|-172.10|l
+Fiji|South Pacific|-17.70|178.00|l
+New Caledonia|South Pacific|-21.50|165.50|l
+Auckland|New Zealand|-36.85|174.76|c
+Wellington|New Zealand|-41.29|174.78|c
+Aoraki / Mount Cook|New Zealand|-43.60|170.14|l
+Sydney|Australia|-33.87|151.21|c
+Melbourne|Australia|-37.81|144.96|c
+Brisbane|Australia|-27.47|153.03|c
+Great Barrier Reef|Australia|-18.29|147.70|l
+Tasmania|Australia|-42.00|146.60|l
+Adelaide|Australia|-34.93|138.60|c
+Uluru|Australia|-25.34|131.04|l
+Darwin|Australia|-12.46|130.84|c
+Perth|Australia|-31.95|115.86|c`.split('\n').map(l => { const [name, where, la, lo, t] = l.split('|'); return { name, where, type: t === 'l' ? 'Landmark' : 'City', v: ll2v(+la, +lo) }; });
+const stopMarker = new THREE.Mesh(new THREE.RingGeometry(0.55, 1, 48), new THREE.MeshBasicMaterial({ color: 0x6ad7ff, transparent: true, opacity: .9, side: THREE.DoubleSide, depthWrite: false }));
+stopMarker.visible = false; scene.add(stopMarker);
+let stops = [];
+
+/* ---------- ground track + nadir line ---------- */
+const mkLine = (color, opacity) => new THREE.Line(new THREE.BufferGeometry(), new THREE.LineBasicMaterial({ color, transparent: true, opacity }));
+const pastLine = mkLine(0x9fb3cc, .45), futLine = mkLine(0x6ad7ff, .9), nadir = mkLine(0xffffff, .35);
+scene.add(pastLine, futLine, nadir);
+const nadirPos = new THREE.BufferAttribute(new Float32Array(6), 3); nadir.geometry.setAttribute('position', nadirPos);
+
+/* ---------- orbit / sun math ---------- */
+let satrec = satellite.twoline2satrec(...FALLBACK_TLE), tleLabel = 'built-in TLE (fallback)';
+function issAt(date) {
+  const pv = satellite.propagate(satrec, date);
+  if (!pv || !pv.position) return null;
+  const gd = satellite.eciToGeodetic(pv.position, satellite.gstime(date));
+  const lat = gd.latitude / DEG, lon = satellite.degreesLong(gd.longitude), h = gd.height;
+  const v = pv.velocity; const spd = Math.hypot(v.x, v.y, v.z);
+  return { lat, lon, h, spd, p: ll2v(lat, lon, (RE + h) / RE) };
+}
+function sunAt(date) {
+  const n = (date.getTime() - 946728000000) / 86400000;
+  const L = (280.460 + 0.9856474 * n) % 360, g = (357.528 + 0.9856003 * n) * DEG;
+  const lam = (L + 1.915 * Math.sin(g) + 0.020 * Math.sin(2 * g)) * DEG;
+  const eps = (23.439 - 0.0000004 * n) * DEG;
+  const ra = Math.atan2(Math.cos(eps) * Math.sin(lam), Math.cos(lam)) / DEG;
+  const dec = Math.asin(Math.sin(eps) * Math.sin(lam)) / DEG;
+  const gmst = (280.46061837 + 360.98564736629 * n) % 360;
+  let lon = ((ra - gmst) % 360 + 540) % 360 - 180;
+  return { lat: dec, lon, v: ll2v(dec, lon), lam: lam / DEG };
+}
+function moonAt(date) {   // low-precision lunar position (~0.3°)
+  const d = (date.getTime() - 946728000000) / 86400000;
+  const L = (218.316 + 13.176396 * d) * DEG, M = (134.963 + 13.064993 * d) * DEG, F = (93.272 + 13.229350 * d) * DEG;
+  const lam = L + 6.289 * DEG * Math.sin(M), bet = 5.128 * DEG * Math.sin(F), dist = 385001 - 20905 * Math.cos(M), eps = 23.439 * DEG;
+  const x = Math.cos(bet) * Math.cos(lam), y = Math.cos(eps) * Math.cos(bet) * Math.sin(lam) - Math.sin(eps) * Math.sin(bet), z = Math.sin(eps) * Math.cos(bet) * Math.sin(lam) + Math.cos(eps) * Math.sin(bet);
+  const ra = Math.atan2(y, x) / DEG, dec = Math.asin(z) / DEG, gmst = (280.46061837 + 360.98564736629 * d) % 360;
+  const lon = ((ra - gmst) % 360 + 540) % 360 - 180;
+  return { lat: dec, lon, v: ll2v(dec, lon), dist, lam: ((lam / DEG) % 360 + 360) % 360 };
+}
+const inShadow = (p, s) => { const a = p.dot(s); return a < 0 && p.clone().sub(s.clone().multiplyScalar(a)).length() < 1; };
+
+async function loadTLE() {
+  const srcs = [
+    async () => { const j = await (await fetch('https://api.wheretheiss.at/v1/satellites/25544/tles')).json(); return [j.line1, j.line2]; },
+    async () => { const t = (await (await fetch('https://celestrak.org/NORAD/elements/gp.php?CATNR=25544&FORMAT=TLE')).text()).trim().split(/\r?\n/); return [t[1], t[2]]; }
+  ];
+  for (const s of srcs) {
+    try { const [l1, l2] = await s(); const r = satellite.twoline2satrec(l1.trim(), l2.trim()); if (r && !r.error) { satrec = r; break; } } catch (e) {}
+  }
+  const ep = satrec.jdsatepoch ? new Date((satrec.jdsatepoch - 2440587.5) * 86400000) : null;
+  const ageH = ep ? (Date.now() - ep) / 3600000 : 0;
+  tleLabel = 'SGP4 propagation of the latest NORAD TLE' + (ep ? ', epoch ' + ep.toISOString().slice(0, 16).replace('T', ' ') + ' UTC (' + ageH.toFixed(0) + ' h old)' : '');
+  $('srcTle').textContent = tleLabel;
+  $('live').classList.add('on');
+  updateTrack(); updateEclipse();
+}
+
+/* ---------- tile loading (two priority queues; stale detail requests are dropped) ---------- */
+let qActive = 0, qDone = 0, qTotal = 0, detailGen = 0; const hiQ = [], loQ = [];
+const stale = gen => gen != null && gen !== detailGen;
+function progress() { const b = $('bar'); b.style.width = (qTotal ? 100 * qDone / qTotal : 100) + '%'; b.style.opacity = qDone >= qTotal ? 0 : 1; }
+function getBitmap(url, gen, hi) {
+  qTotal++; progress();
+  return new Promise(res => { (gen != null || hi ? hiQ : loQ).push({ url, res, gen }); pump(); });
+}
+async function fetchBitmap(url) { try { const r = await fetch(url); if (!r.ok) return null; const b = await r.blob(); if (!/^image/.test(b.type)) return null; return await createImageBitmap(b); } catch (e) { return null; } }
+function pump() {
+  while (qActive < 10 && (hiQ.length || loQ.length)) {
+    const j = hiQ.length ? hiQ.shift() : loQ.shift();
+    if (stale(j.gen)) { qDone++; progress(); j.res(null); continue; }
+    qActive++;
+    fetchBitmap(j.url).then(bm => { qActive--; qDone++; progress(); j.res(bm); pump(); });
+  }
+}
+
+/* ---------- windowed raster drawing ----------
+   A window is {lon0, lat1, lonSpan, latSpan}: west edge, north edge and size in degrees.
+   GIBS EPSG:4326 tiles are 512 px; level L tiles span 288/2^L degrees. */
+const GLOBAL = { lon0: -180, lat1: 90, lonSpan: 360, latSpan: 180 };
+const tileDeg = L => 288 / 2 ** L;
+const levelFor = (pxPerDeg, maxL) => Math.max(0, Math.min(maxL, Math.ceil(Math.log2(pxPerDeg * 288 / 512) - 0.15)));
+const wrap180 = a => ((a % 360) + 540) % 360 - 180;
+const tileURL = (layer, time, set, L, r, c, ext) => `${GIBS}${layer}/default/${time}/${set}/${L}/${r}/${c}.${ext}`;
+function tilesFor(win, L) {
+  const T = tileDeg(L), nc = Math.ceil(360 / T - 1e-9), nr = Math.ceil(180 / T - 1e-9), out = [];
+  const r0 = Math.max(0, Math.floor((90 - win.lat1) / T + 1e-9)), r1 = Math.min(nr - 1, Math.ceil((90 - win.lat1 + win.latSpan) / T - 1e-9) - 1);
+  const c0 = Math.floor((win.lon0 + 180) / T + 1e-9), c1 = Math.ceil((win.lon0 + win.lonSpan + 180) / T - 1e-9) - 1;
+  for (let r = r0; r <= r1; r++) for (let c = c0; c <= Math.min(c1, c0 + nc - 1); c++) out.push({ r, c: ((c % nc) + nc) % nc, lon0: -180 + c * T, lat1: 90 - r * T, T });
+  return out;
+}
+async function drawSimple(win, W, H, L, urlFn, gen, filter) {
+  const cv = mkCanvas(W, H), x = cv.getContext('2d');
+  await Promise.all(tilesFor(win, L).filter(t => !filter || filter(t)).map(t => getBitmap(urlFn(t), gen).then(bm => {
+    if (!bm) return;
+    x.drawImage(bm, (t.lon0 - win.lon0) / win.lonSpan * W, (win.lat1 - t.lat1) / win.latSpan * H, t.T / win.lonSpan * W + .6, t.T / win.latSpan * H + .6);
+  })));
+  return stale(gen) ? null : cv;
+}
+const ymd = d => d.toISOString().slice(0, 10);
+async function drawViirs(win, W, H, gen) {
+  const L = levelFor(W / win.lonSpan, 8), V = 'VIIRS_NOAA20_CorrectedReflectance_TrueColor';
+  const days = [ymd(new Date()), ymd(new Date(Date.now() - 86400000))];
+  const [a, b] = await Promise.all(days.map(dd => drawSimple(win, W, H, L, t => tileURL(V, dd, '250m', L, t.r, t.c, 'jpg'), gen)));
+  if (!a || !b) return null;
+  const A = a.getContext('2d').getImageData(0, 0, W, H), o = A.data, q = b.getContext('2d').getImageData(0, 0, W, H).data;
+  for (let i = 0; i < o.length; i += 4) {
+    if (o[i + 3] > 200 && o[i] + o[i + 1] + o[i + 2] > 18) continue;
+    if (q[i + 3] > 200 && q[i] + q[i + 1] + q[i + 2] > 18) { o[i] = q[i]; o[i + 1] = q[i + 1]; o[i + 2] = q[i + 2]; o[i + 3] = 255; } else o[i + 3] = 0;
+  }
+  a.getContext('2d').putImageData(A, 0, 0); return a;
+}
+
+/* geostationary layers: blend the satellites, each weighted by how squarely it sees the ground */
+const SATS_IR = [
+  { name: 'GOES‑East', layer: 'GOES-East_ABI_Band13_Clean_Infrared', lon: -75.2 },
+  { name: 'GOES‑West', layer: 'GOES-West_ABI_Band13_Clean_Infrared', lon: -137.2 },
+  { name: 'Himawari‑9', layer: 'Himawari_AHI_Band13_Clean_Infrared', lon: 140.7 }
+];
+const SATS_GEO = [
+  { name: 'GOES‑East', layer: 'GOES-East_ABI_GeoColor', lon: -75.2 },
+  { name: 'GOES‑West', layer: 'GOES-West_ABI_GeoColor', lon: -137.2 }
+];
+const smooth = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
+async function drawGeo(win, W, H, sats, times, set, maxL, mode, gen) {
+  const L = levelFor(W / win.lonSpan, maxL), out = new ImageData(W, H), o = out.data, wgt = new Uint8Array(W * H), acc = new Float32Array(W * H);
+  const cosLat = new Float32Array(H); for (let j = 0; j < H; j++) cosLat[j] = Math.cos((win.lat1 - (j + .5) / H * win.latSpan) * DEG);
+  const cA = Math.cos(81 * DEG), cB = Math.cos(66 * DEG); let any = false;
+  for (let si = 0; si < sats.length; si++) {
+    const sat = sats[si], t = times && times[si]; if (!t) continue;
+    const cv = await drawSimple(win, W, H, L, tt => tileURL(sat.layer, t, set, L, tt.r, tt.c, 'png'), gen, tt => Math.abs(wrap180(tt.lon0 + tt.T / 2 - sat.lon)) < 100 + tt.T / 2);
+    if (!cv) return null;
+    const px = cv.getContext('2d').getImageData(0, 0, W, H).data;
+    const cosD = new Float32Array(W); for (let i = 0; i < W; i++) cosD[i] = Math.cos((win.lon0 + (i + .5) / W * win.lonSpan - sat.lon) * DEG);
+    for (let j = 0, k = 0, idx = 0; j < H; j++) {
+      const cl = cosLat[j];
+      for (let i = 0; i < W; i++, k += 4, idx++) {
+        if (px[k + 3] < 200) continue;
+        if (mode === 'ir' ? px[k] < 8 : px[k] + px[k + 1] + px[k + 2] < 6) continue;
+        // cross-fade between satellites, favouring the one that looks most straight down
+        const ca = cl * cosD[i], fade = smooth(cA, cB, ca); if (fade <= 0) continue;
+        const wt = fade * ca ** 16 + 1e-30, A = acc[idx], S = A + wt, f = wt / S;
+        any = true; acc[idx] = S; const cov = Math.max(wgt[idx], Math.round(255 * fade)); wgt[idx] = cov;
+        if (mode === 'ir') { o[k] += (px[k] - o[k]) * f; o[k + 1] = cov; o[k + 3] = 255; }
+        else { for (let c = 0; c < 3; c++) o[k + c] += (px[k + c] - o[k + c]) * f; o[k + 3] = cov; }
+      }
+    }
+  }
+  if (!any) return null;
+  const c = mkCanvas(W, H); c.getContext('2d').putImageData(out, 0, 0); return c;
+}
+
+/* Esri World Imagery (Web Mercator, 256 px) reprojected row by row into lat/lon */
+const ESRI = 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/';
+async function drawEsri(win, W, H, gen) {
+  let z = Math.max(2, Math.min(16, Math.round(Math.log2(W / win.lonSpan * 360 / 256))));
+  const latTop = Math.min(85, win.lat1), latBot = Math.max(-85, win.lat1 - win.latSpan);
+  let n, X, Yf, x0, x1, y0, y1;
+  for (;;) {
+    n = 2 ** z; X = lon => (lon + 180) / 360 * n;
+    Yf = lat => { const s = Math.sin(Math.max(-85, Math.min(85, lat)) * DEG); return (0.5 - Math.log((1 + s) / (1 - s)) / (4 * Math.PI)) * n; };
+    x0 = Math.floor(X(win.lon0)); x1 = Math.floor(X(win.lon0 + win.lonSpan) - 1e-9); y0 = Math.floor(Yf(latTop)); y1 = Math.min(n - 1, Math.floor(Yf(latBot) - 1e-9));
+    if ((x1 - x0 + 1) * (y1 - y0 + 1) <= 400 || z <= 2) break; z--;
+  }
+  const mosaic = mkCanvas((x1 - x0 + 1) * 256, (y1 - y0 + 1) * 256), mx = mosaic.getContext('2d'), jobs = [];
+  for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++)
+    jobs.push(getBitmap(ESRI + z + '/' + y + '/' + (((x % n) + n) % n), gen).then(bm => { if (bm) mx.drawImage(bm, (x - x0) * 256, (y - y0) * 256); }));
+  await Promise.all(jobs);
+  if (stale(gen)) return null;
+  const c = mkCanvas(W, H), cx = c.getContext('2d');
+  const sx = (X(win.lon0) - x0) * 256, sw = (X(win.lon0 + win.lonSpan) - X(win.lon0)) * 256;
+  for (let j = 0; j < H; j++) {
+    const lat = win.lat1 - (j + .5) / H * win.latSpan; if (lat > 85 || lat < -85) continue;
+    cx.drawImage(mosaic, sx, (Yf(lat) - y0) * 256 - .5, sw, 1, 0, j, W, 1);
+  }
+  return c;
+}
+
+/* ---------- latest live image times ---------- */
+const live = { ir: [], geo: [], ready: null };
+async function latestTime(layer, set, L, lon, maxSteps) {
+  const T = tileDeg(L), col = Math.floor((lon + 180) / T), row = Math.floor(90 / T);
+  const base = Math.floor(Date.now() / 600000) * 600000;
+  for (let k = 2; k <= maxSteps; k++) {
+    const t = new Date(base - k * 600000).toISOString().slice(0, 19) + 'Z';
+    if (await getBitmap(tileURL(layer, t, set, L, row, col, 'png'), null, true)) return t;
+  }
+  return null;
+}
+const ago = t => t.slice(11, 16) + ' UTC (' + Math.round((Date.now() - Date.parse(t)) / 60000) + ' min ago)';
+async function refreshLive() {
+  const [ir, geo] = await Promise.all([
+    Promise.all(SATS_IR.map(s => latestTime(s.layer, '2km', 3, s.lon, 18))),
+    Promise.all(SATS_GEO.map(s => latestTime(s.layer, '1km', 2, s.lon, 30)))
+  ]);
+  live.ir = ir; live.geo = geo;
+  $('srcClouds').textContent = 'infrared ' + SATS_IR.map((s, i) => s.name + ' ' + (ir[i] ? ago(ir[i]) : 'unavailable')).join(' · ') +
+    '; true colour (daytime) ' + SATS_GEO.map((s, i) => s.name + ' ' + (geo[i] ? ago(geo[i]) : 'unavailable')).join(' · ') + '. Europe, Africa and India use today’s VIIRS pass.';
+  const [irC, geoC] = await Promise.all([
+    drawGeo(GLOBAL, 4096, 2048, SATS_IR, ir, '2km', 5, 'ir', null),
+    drawGeo(GLOBAL, 2048, 1024, SATS_GEO, geo, '1km', 6, 'rgb', null)
+  ]);
+  if (irC) setTex(tex.cloud, irC);
+  if (geoC) setTex(tex.geo, geoC);
+  forceDetail = true;
+}
+
+/* ---------- the sharp patch around the station ---------- */
+let curWin = null, curL = 0, forceDetail = false, esriOn = true, geoOn = true, lastWinCheck = 0;
+function dims(win, pxDegMax, cap) { const pd = Math.min(pxDegMax, cap / win.latSpan, cap / win.lonSpan); return { W: Math.max(64, Math.round(win.lonSpan * pd)), H: Math.max(64, Math.round(win.latSpan * pd)), pd }; }
+function buildDetail(win, Lw, gen) {
+  const run = (k, f) => f().then(c => { if (c && !stale(gen)) setDetail(k, c, win); }).catch(() => {});
+  const ds = esriOn ? dims(win, 1e9, 4096) : dims(win, 228, 4096);
+  const dV = dims(win, 455, 4096), dI = dims(win, 57, 2048), dG = dims(win, 114, 2048), dN = dims(win, 228, 2048);
+  run('S', () => esriOn ? drawEsri(win, ds.W, ds.H, gen)
+    : drawSimple(win, ds.W, ds.H, levelFor(ds.pd, 7), t => tileURL('BlueMarble_NextGeneration', 'default', '500m', levelFor(ds.pd, 7), t.r, t.c, 'jpeg'), gen));
+  run('I', async () => drawGeo(win, dI.W, dI.H, SATS_IR, live.ir, '2km', 5, 'ir', gen));
+  if (geoOn) run('G', async () => drawGeo(win, dG.W, dG.H, SATS_GEO, live.geo, '1km', 6, 'rgb', gen));
+  run('V', () => drawViirs(win, dV.W, dV.H, gen));
+  run('N', () => drawSimple(win, dN.W, dN.H, levelFor(dN.pd, 7), t => tileURL('VIIRS_Black_Marble', '2016-01-01', '500m', levelFor(dN.pd, 7), t.r, t.c, 'png'), gen));
+  const pxKm = pd => 111.2 / pd;
+  detailInfo = { span: win.latSpan, s: pxKm(ds.pd), i: Math.max(2, pxKm(dI.pd)), g: Math.max(1, pxKm(dG.pd)), v: Math.max(.25, pxKm(dV.pd)) };
+  renderDetail();
+}
+let detailInfo = null;
+function renderDetail() {
+  const d = detailInfo; if (!d) return;
+  $('srcDetail').textContent = `${d.span.toFixed(d.span < 10 ? 1 : 0)}° patch around the station: terrain ${fmtLen(d.s)}/px (${esriOn ? 'Esri World Imagery' : 'Blue Marble'}), infrared clouds ${fmtLen(d.i)}, true-colour clouds ${fmtLen(d.g)}, VIIRS ${fmtLen(d.v)}`;
+}
+function inside(w, lat, lon, mg) { const x = (((lon - w.lon0) % 360) + 360) % 360 / w.lonSpan, y = (w.lat1 - lat) / w.latSpan; return x > mg && x < 1 - mg && y > mg && y < 1 - mg; }
+function checkWindow(s) {
+  const ground = camKm * Math.cos(tilt) + s.h;
+  const half = Math.min(2600, ground * Math.tan(camera.fov * DEG / 2) * Math.max(camera.aspect, 1) * 1.2 * (1 + 2.5 * Math.sin(tilt)));
+  const halfDeg = half / 111.2;
+  let L = 8; while (L > 4 && tileDeg(L) < halfDeg * 0.6) L--;
+  const ah = issAt(new Date(Date.now() + 40000)) || s;
+  if (curWin && L === curL && !forceDetail && inside(curWin, s.lat, s.lon, .18) && inside(curWin, ah.lat, ah.lon, .12)) return;
+  forceDetail = false;
+  const T = tileDeg(L), nLon = Math.min(8, Math.max(4, Math.ceil(4 / Math.max(Math.cos(ah.lat * DEG), .3))));
+  const latC = (s.lat + ah.lat) / 2, lonC = s.lon + wrap180(ah.lon - s.lon) / 2;
+  const nr = Math.ceil(180 / T - 1e-9);
+  const r0 = Math.max(0, Math.min(nr - 4, Math.round((90 - latC) / T - 2)));
+  const c0 = Math.round((lonC + 180) / T - nLon / 2);
+  curWin = { lon0: -180 + c0 * T, lat1: 90 - r0 * T, lonSpan: nLon * T, latSpan: Math.min(4 * T, 180) }; curL = L;
+  buildDetail(curWin, L, ++detailGen);
+}
+
+
+/* ---------- HUD data (weather + place) ---------- */
+const WMO = { 0: 'Clear sky', 1: 'Mainly clear', 2: 'Partly cloudy', 3: 'Overcast', 45: 'Fog', 48: 'Rime fog', 51: 'Light drizzle', 53: 'Drizzle', 55: 'Heavy drizzle', 56: 'Freezing drizzle', 57: 'Freezing drizzle', 61: 'Light rain', 63: 'Rain', 65: 'Heavy rain', 66: 'Freezing rain', 67: 'Freezing rain', 71: 'Light snow', 73: 'Snow', 75: 'Heavy snow', 77: 'Snow grains', 80: 'Rain showers', 81: 'Rain showers', 82: 'Violent showers', 85: 'Snow showers', 86: 'Snow showers', 95: 'Thunderstorm', 96: 'Thunderstorm, hail', 99: 'Thunderstorm, hail' };
+const compass = d => ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'][Math.round(d / 45) % 8];
+let cur = null;
+async function updateWeather() {
+  if (!cur) return;
+  try {
+    const u = `https://api.open-meteo.com/v1/forecast?latitude=${cur.lat.toFixed(2)}&longitude=${cur.lon.toFixed(2)}&current=temperature_2m,relative_humidity_2m,cloud_cover,weather_code,wind_speed_10m,wind_direction_10m,precipitation`;
+    lastWx = (await (await fetch(u)).json()).current;
+    renderWx();
+  } catch (e) { $('wx').textContent = 'Weather service unreachable'; }
+}
+let lastWx = null;
+function renderWx() {
+  const c = lastWx; if (!c) return;
+  const el = $('wx'); el.textContent = '';
+  const b = document.createElement('b'); b.textContent = (WMO[c.weather_code] || 'Code ' + c.weather_code) + ', ' + fmtTemp(c.temperature_2m);
+  const s = document.createElement('div'); s.className = 'sub num';
+  s.textContent = `Cloud ${c.cloud_cover}% · wind ${fmtSpd(c.wind_speed_10m)} ${compass(c.wind_direction_10m)} · RH ${c.relative_humidity_2m}%` + (c.precipitation ? ` · ${fmtRain(c.precipitation)}` : '') + ` · model ${c.time.slice(11)} UTC`;
+  el.append(b, s);
+}
+async function updatePlace() {
+  if (!cur) return;
+  try {
+    const j = await (await fetch(`https://api.bigdatacloud.net/data/reverse-geocode-client?latitude=${cur.lat.toFixed(3)}&longitude=${cur.lon.toFixed(3)}&localityLanguage=en`)).json();
+    let s = '';
+    if (j.countryName) s = [j.city || j.locality, j.principalSubdivision, j.countryName].filter((v, i, a) => v && a.indexOf(v) === i).join(', ');
+    else { const inf = (j.localityInfo && j.localityInfo.informative) || []; const w = inf.find(x => /ocean|sea|gulf|bay|strait|channel/i.test(x.name || '')); s = w ? w.name : (j.locality || 'Open ocean'); }
+    $('place').textContent = s || 'Open ocean';
+  } catch (e) { $('place').textContent = cur.lat.toFixed(1) + '°, ' + cur.lon.toFixed(1) + '°'; }
+}
+
+function updateTrack() {
+  const now = Date.now(), past = [], fut = [];
+  for (let t = -50 * 60; t <= 95 * 60; t += 20) { const s = issAt(new Date(now + t * 1000)); if (!s) continue; const v = ll2v(s.lat, s.lon, 1.0012); (t <= 0 ? past : fut).push(v); if (t === 0) fut.push(v); }
+  for (const [ln, pts] of [[pastLine, past], [futLine, fut]]) { ln.geometry.dispose(); ln.geometry = new THREE.BufferGeometry().setFromPoints(pts); }
+}
+let eclipseNext = null;
+function updateEclipse() {
+  const now = Date.now(); const s0 = issAt(new Date(now)); if (!s0) return;
+  const st0 = inShadow(s0.p.clone().normalize().multiplyScalar(s0.p.length()), sunAt(new Date(now)).v);
+  eclipseNext = null;
+  for (let t = 10; t <= 110 * 60; t += 10) { const d = new Date(now + t * 1000), s = issAt(d); if (!s) break; if (inShadow(s.p, sunAt(d).v) !== st0) { eclipseNext = { at: now + t * 1000, toShadow: !st0 }; break; } }
+}
+
+
+/* ---------- next stop computation ---------- */
+const PASS_KM = 400;
+function updateStops() {
+  const now = Date.now(), th = Math.cos(PASS_KM / RE), best = new Map();
+  for (let t = -90000; t <= 95 * 60000; t += 10000) {
+    const s = issAt(new Date(now + t)); if (!s) break;
+    const u = s.p.clone().normalize();
+    for (let i = 0; i < PLACES.length; i++) {
+      const c = u.dot(PLACES[i].v), b = best.get(i);
+      if (c > th) { if (!b) best.set(i, { t: now + t, c, closed: false }); else if (!b.closed && c > b.c) { b.t = now + t; b.c = c; } }
+      else if (b) b.closed = true;
+    }
+  }
+  const list = [];
+  for (const [i, b] of best) {
+    if (b.t < now - 60000) continue;
+    const s1 = issAt(new Date(b.t)), s2 = issAt(new Date(b.t + 1000)), up = s1.p.clone().normalize();
+    const hd = s2.p.clone().sub(s1.p); hd.addScaledVector(up, -hd.dot(up)).normalize();
+    const right = new THREE.Vector3().crossVectors(hd, up);
+    const km = Math.acos(Math.min(1, b.c)) * RE, side = right.dot(PLACES[i].v) > 0 ? 'right' : 'left';
+    const el = Math.asin(PLACES[i].v.dot(sunAt(new Date(b.t)).v)) / DEG;
+    list.push({ place: PLACES[i], t: b.t, km, side, light: el > 0 ? 'in daylight' : el > -12 ? 'at twilight' : 'at night' });
+  }
+  stops = list.sort((a, b) => a.t - b.t);
+}
+const mmss = ms => { const s = Math.max(0, Math.round(ms / 1000)); return Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0'); };
+function renderStops(now) {
+  while (stops.length && stops[0].t < now - 45000) stops.shift();
+  const n = stops[0];
+  if (!n) { $('stopKind').textContent = 'Next stop'; $('stopName').textContent = 'Open ocean for the next 95 minutes'; $('stopWhere').textContent = ''; $('stopEta').textContent = ''; $('stopHow').textContent = ''; $('stopThen').textContent = ''; return; }
+  const dt = n.t - now, passing = Math.abs(dt) < 45000;
+  $('stopKind').textContent = passing ? 'Passing now' : 'Next stop';
+  $('stopName').textContent = n.place.name;
+  $('stopWhere').textContent = n.place.type + ' · ' + n.place.where;
+  $('stopEta').textContent = passing ? 'Look ' + (n.km < 60 ? 'straight down' : n.side) : 'in ' + mmss(dt);
+  $('stopHow').textContent = (n.km < 60 ? 'Passes almost directly below' : 'Passes ' + fmtLen(n.km) + ' to the ' + n.side + ' of the track') + ', ' + n.light;
+  $('stopThen').textContent = stops.length > 1 ? 'Then: ' + stops.slice(1, 3).map(x => x.place.name + ' in ' + Math.max(1, Math.round((x.t - now) / 60000)) + ' min').join(' · ') : '';
+}
+
+
+/* ---------- music: public-domain recordings + music generated live in the browser ---------- */
+const WC = 'https://upload.wikimedia.org/wikipedia/commons/';
+const USAF = 'US Air Force Band', USMB = '“The President’s Own” US Marine Band';
+const ORCH = [
+  ['Mars, the Bringer of War', 'Holst · The Planets', USAF, 'transcoded/8/85/Holst-_mars.ogg/Holst-_mars.ogg.mp3'],
+  ['Venus, the Bringer of Peace', 'Holst · The Planets', USAF, 'transcoded/4/4c/Holst-_venus.ogg/Holst-_venus.ogg.mp3'],
+  ['Mercury, the Winged Messenger', 'Holst · The Planets', USAF, 'transcoded/8/89/Holst_The_Planets_Mercury.ogg/Holst_The_Planets_Mercury.ogg.mp3'],
+  ['Jupiter, the Bringer of Jollity', 'Holst · The Planets', USAF, 'transcoded/e/e2/Holst_The_Planets_Jupiter.ogg/Holst_The_Planets_Jupiter.ogg.mp3'],
+  ['Saturn, the Bringer of Old Age', 'Holst · The Planets', USMB, 'transcoded/5/5c/HOLST_%22The_Planets%2C_Op._32_5._Saturn%2C_the_Bringer_of_Old_Age%22_-_%22The_President%27s_Own%22_U.S._Marine_Band.opus/HOLST_%22The_Planets%2C_Op._32_5._Saturn%2C_the_Bringer_of_Old_Age%22_-_%22The_President%27s_Own%22_U.S._Marine_Band.opus.mp3'],
+  ['Uranus, the Magician', 'Holst · The Planets', USAF, 'transcoded/9/97/Holst-_uranus.ogg/Holst-_uranus.ogg.mp3'],
+  ['Neptune, the Mystic', 'Holst · The Planets', USMB, 'transcoded/c/c8/HOLST_%22The_Planets%2C_Op._32_7._Neptune%2C_the_Mystic%22_-_%22The_President%27s_Own%22_U.S._Marine_Band.opus/HOLST_%22The_Planets%2C_Op._32_7._Neptune%2C_the_Mystic%22_-_%22The_President%27s_Own%22_U.S._Marine_Band.opus.mp3'],
+  ['The Blue Danube', 'Johann Strauss II', USMB, 'd/de/%22An_der_sch%C3%B6nen%2C_blauen_Donau%22%2C_performed_by_the_US_Marine_Band.mp3'],
+  ['Clair de Lune', 'Debussy', 'US Air Force Band of Flight, Wright Brass', '6/63/Clair_de_Lune_-_Wright_Brass_-_United_States_Air_Force_Band_of_Flight.mp3']
+].map(([t, w, by, u]) => ({ t, w, by, u: WC + u }));
+const SIGNALS = [
+  ['Saturn radio emissions', 'transcoded/d/de/Eerie_Sounds_of_Saturn%E2%80%99s_Radio_Emissions_%28PIA07966%29.wav/Eerie_Sounds_of_Saturn%E2%80%99s_Radio_Emissions_%28PIA07966%29.wav.mp3'],
+  ['Saturn auroral radio hiss', 'transcoded/9/90/Saturn_sound2.ogg/Saturn_sound2.ogg.mp3'],
+  ['Saturn kilometric radiation', 'transcoded/a/a0/Bizarre_Sounds_of_Saturn%E2%80%99s_Radio_Emissions_%28PIA07967%29.wav/Bizarre_Sounds_of_Saturn%E2%80%99s_Radio_Emissions_%28PIA07967%29.wav.mp3'],
+  ['Saturn radio waves', 'transcoded/d/d4/Saturn_sound.ogg/Saturn_sound.ogg.mp3']
+].map(([t, u]) => ({ t, u: WC + u }));
+const CREDIT = {
+  orch: 'Public-domain recordings by US military bands (works of the US government), streamed from Wikimedia Commons.',
+  synth: 'Original music composed live in your browser as you listen. Nothing is downloaded.',
+  deep: 'A generated drone with Cassini recordings of Saturn’s radio emissions (NASA/JPL/University of Iowa, public domain).'
+};
+const music = { ch: 'orch', playing: false, idx: 0, vol: 0.6, engine: null, sigTimer: 0 };
+try { const s = JSON.parse(localStorage.getItem('issMusic') || '{}'); if (s.ch) music.ch = s.ch; if (s.vol != null) music.vol = s.vol; } catch (e) {}
+const player = new Audio(); player.preload = 'none';
+const sigPlayer = new Audio(); sigPlayer.preload = 'none';
+let actx = null;
+const mtof = m => 440 * 2 ** ((m - 69) / 12);
+
+function makeEngine(mode) {
+  actx = actx || new (window.AudioContext || window.webkitAudioContext)();
+  const ac = actx; ac.resume();
+  const t0 = ac.currentTime, out = ac.createGain();
+  out.gain.setValueAtTime(0, t0); out.gain.linearRampToValueAtTime(music.vol * 0.8, t0 + 3);
+  const comp = ac.createDynamicsCompressor(); out.connect(comp); comp.connect(ac.destination);
+  const len = ac.sampleRate * 5, ir = ac.createBuffer(2, len, ac.sampleRate);
+  for (let c = 0; c < 2; c++) { const d = ir.getChannelData(c); for (let i = 0; i < len; i++) d[i] = (Math.random() * 2 - 1) * (1 - i / len) ** 3; }
+  const verb = ac.createConvolver(); verb.buffer = ir; const wet = ac.createGain(); wet.gain.value = 0.7; verb.connect(wet); wet.connect(out);
+  const dry = ac.createGain(); dry.gain.value = 0.45; dry.connect(out); dry.connect(verb);
+  const delay = ac.createDelay(2); delay.delayTime.value = 0.49; const fb = ac.createGain(); fb.gain.value = 0.36; delay.connect(fb); fb.connect(delay); delay.connect(verb);
+  const live = [];
+  function osc(type, f, t, stop) { const o = ac.createOscillator(); o.type = type; o.frequency.value = f; o.start(t); if (stop) o.stop(stop); return o; }
+  function pad(notes, t, dur, lvl) {
+    for (const n of notes) for (const det of [-8, 8]) {
+      const o = osc('sawtooth', mtof(n), t, t + dur + .2); o.detune.value = det;
+      const f = ac.createBiquadFilter(); f.type = 'lowpass'; f.Q.value = .6;
+      f.frequency.setValueAtTime(350, t); f.frequency.linearRampToValueAtTime(1300, t + dur * .5); f.frequency.linearRampToValueAtTime(450, t + dur);
+      const g = ac.createGain(); g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(lvl, t + dur * .35); g.gain.linearRampToValueAtTime(0, t + dur + .1);
+      o.connect(f); f.connect(g); g.connect(dry);
+    }
+  }
+  function pluck(n, t, lvl) {
+    const o = osc('triangle', mtof(n), t, t + 1.8), g = ac.createGain();
+    g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(lvl, t + .012); g.gain.exponentialRampToValueAtTime(.0001, t + 1.7);
+    o.connect(g); g.connect(dry); g.connect(delay);
+  }
+  function bell(n, t, lvl) {
+    const c = osc('sine', mtof(n), t, t + 5), m = osc('sine', mtof(n) * 3.5, t, t + 5), mg = ac.createGain(), g = ac.createGain();
+    mg.gain.setValueAtTime(mtof(n) * 2, t); mg.gain.exponentialRampToValueAtTime(1, t + 3); m.connect(mg); mg.connect(c.frequency);
+    g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(lvl, t + .01); g.gain.exponentialRampToValueAtTime(.0001, t + 4.8);
+    c.connect(g); g.connect(dry); g.connect(delay);
+  }
+  function bass(n, t, dur, lvl) {
+    const o = osc('sine', mtof(n), t, t + dur + .3), g = ac.createGain();
+    g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(lvl, t + 1.2); g.gain.linearRampToValueAtTime(0, t + dur + .2);
+    o.connect(g); g.connect(out);
+  }
+  let next = t0 + .3, bar = 0;
+  const CH = [[50, 57, 60, 64, 65], [46, 53, 57, 62, 65], [43, 50, 57, 58, 62], [45, 52, 57, 61, 64]];
+  const NAMES = ['Dm9', 'B♭maj7', 'Gm9', 'A7sus'];
+  const BELLS = [74, 76, 77, 81, 84, 86, 88, 89];
+  if (mode === 'deep') {
+    for (const [n, type, lvl] of [[38, 'sine', .22], [45, 'triangle', .06], [50.07, 'sine', .07]]) {
+      const o = osc(type, mtof(n), t0), f = ac.createBiquadFilter(), g = ac.createGain(), lfo = osc('sine', .03 + Math.random() * .04, t0), lg = ac.createGain();
+      f.type = 'lowpass'; f.frequency.value = 500; lg.gain.value = 250; lfo.connect(lg); lg.connect(f.frequency);
+      g.gain.value = lvl; o.connect(f); f.connect(g); g.connect(dry); live.push(o, lfo);
+    }
+    const nb = ac.createBuffer(1, ac.sampleRate * 4, ac.sampleRate), nd = nb.getChannelData(0); for (let i = 0; i < nd.length; i++) nd[i] = Math.random() * 2 - 1;
+    const ns = ac.createBufferSource(); ns.buffer = nb; ns.loop = true; const bp = ac.createBiquadFilter(); bp.type = 'bandpass'; bp.Q.value = 3; bp.frequency.value = 700;
+    const sweep = osc('sine', .05, t0), sg = ac.createGain(); sg.gain.value = 450; sweep.connect(sg); sg.connect(bp.frequency);
+    const ng = ac.createGain(); ng.gain.value = .05; ns.connect(bp); bp.connect(ng); ng.connect(verb); ns.start(t0); live.push(ns, sweep);
+  }
+  const timer = setInterval(() => {
+    while (next < ac.currentTime + 2.5) {
+      if (mode === 'synth') {
+        const ch = CH[bar % 4], dur = 8;
+        pad(ch.slice(1), next, dur, .028); bass(ch[0] - 12, next, dur, .2);
+        for (let s = 0; s < 16; s++) if (Math.random() < (s % 4 === 0 ? .8 : .45)) pluck(ch[1 + Math.floor(Math.random() * 4)] + (Math.random() < .5 ? 12 : 24), next + s * .5, .07);
+        if (Math.random() < .35) bell(BELLS[Math.floor(Math.random() * BELLS.length)], next + 4 * Math.floor(Math.random() * 2), .05);
+        music.now = 'Generating · ' + NAMES[bar % 4] + ' · 120 bpm';
+        next += dur; bar++;
+      } else {
+        if (Math.random() < .55) bell([62, 69, 74, 76, 81, 86][Math.floor(Math.random() * 6)], next, .035);
+        next += 4 + Math.random() * 6;
+      }
+    }
+  }, 500);
+  return {
+    stop() {
+      clearInterval(timer); const t = ac.currentTime;
+      out.gain.cancelScheduledValues(t); out.gain.setValueAtTime(out.gain.value, t); out.gain.linearRampToValueAtTime(0, t + 1.2);
+      setTimeout(() => { for (const n of live) try { n.stop(); } catch (e) {} out.disconnect(); }, 1500);
+    },
+    setVol(v) { out.gain.setTargetAtTime(v * 0.8, ac.currentTime, .2); }
+  };
+}
+
+function scheduleSignal(delay) {
+  clearTimeout(music.sigTimer);
+  music.sigTimer = setTimeout(() => {
+    if (!music.playing || music.ch !== 'deep') return;
+    const s = SIGNALS[Math.floor(Math.random() * SIGNALS.length)];
+    sigPlayer.src = s.u; sigPlayer.volume = Math.min(1, music.vol * .9); sigPlayer.play().catch(() => {});
+    music.now = 'Incoming: ' + s.t + ' (Cassini)'; renderMusic();
+  }, delay);
+}
+sigPlayer.addEventListener('ended', () => { music.now = 'Drifting · next signal soon'; renderMusic(); scheduleSignal(25000 + Math.random() * 35000); });
+
+function stopMusic() {
+  player.pause(); sigPlayer.pause(); clearTimeout(music.sigTimer);
+  if (music.engine) { music.engine.stop(); music.engine = null; }
+}
+function playTrack(i) {
+  music.idx = (i + ORCH.length) % ORCH.length; const tr = ORCH[music.idx];
+  player.src = tr.u; player.volume = music.vol; player.play().catch(() => { music.now = 'Could not start playback'; renderMusic(); });
+  music.now = tr.t;
+}
+function startMusic() {
+  stopMusic(); music.playing = true;
+  if (music.ch === 'orch') playTrack(music.idx);
+  else { music.engine = makeEngine(music.ch); music.now = music.ch === 'deep' ? 'Drifting · listening for Saturn' : 'Generating…'; if (music.ch === 'deep') scheduleSignal(8000); }
+  renderMusic();
+}
+function pauseMusic() { music.playing = false; stopMusic(); renderMusic(); }
+player.addEventListener('ended', () => { if (music.playing && music.ch === 'orch') { playTrack(music.idx + 1); renderMusic(); } });
+player.addEventListener('error', () => { if (music.playing && music.ch === 'orch') { music.now = 'Track unavailable, skipping'; renderMusic(); setTimeout(() => { playTrack(music.idx + 1); renderMusic(); }, 1500); } });
+const ICON = {
+  play: '<svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path fill="currentColor" d="M8 5v14l11-7z"/></svg>',
+  pause: '<svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path fill="currentColor" d="M7 5h4v14H7zm6 0h4v14h-4z"/></svg>',
+  next: '<svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path fill="currentColor" d="M6 6l8.5 6L6 18zm10 0h2v12h-2z"/></svg>'
+};
+function renderMusic() {
+  $('mPlay').innerHTML = music.playing ? ICON.pause : ICON.play; $('mPlay').setAttribute('aria-label', music.playing ? 'Pause music' : 'Play music');
+  $('mNext').disabled = music.ch !== 'orch';
+  const tr = ORCH[music.idx];
+  if (music.ch === 'orch') { $('mNow').textContent = music.playing ? (music.now || tr.t) : 'Paused · ' + tr.t; $('mBy').textContent = tr.w + ' · ' + tr.by; }
+  else { $('mNow').textContent = music.playing ? (music.now || '') : 'Paused'; $('mBy').textContent = music.ch === 'deep' ? 'Generated drone + NASA recordings' : 'Generative ambient synth'; }
+  $('mCredit').textContent = CREDIT[music.ch];
+}
+function saveMusic() { try { localStorage.setItem('issMusic', JSON.stringify({ ch: music.ch, vol: music.vol })); } catch (e) {} }
+$('mNext').innerHTML = ICON.next;
+$('mCh').value = music.ch; $('mVol').value = Math.round(music.vol * 100);
+$('mCh').addEventListener('change', e => { music.ch = e.target.value; music.now = ''; saveMusic(); if (music.playing) startMusic(); else renderMusic(); });
+$('mPlay').addEventListener('click', () => music.playing ? pauseMusic() : startMusic());
+$('mNext').addEventListener('click', () => { if (music.ch === 'orch') { if (music.playing) playTrack(music.idx + 1); else music.idx = (music.idx + 1) % ORCH.length; renderMusic(); } });
+$('mVol').addEventListener('input', e => { music.vol = e.target.value / 100; player.volume = music.vol; sigPlayer.volume = Math.min(1, music.vol * .9); if (music.engine) music.engine.setVol(music.vol); saveMusic(); });
+setInterval(() => { if (music.playing && music.ch === 'synth') $('mNow').textContent = music.now; }, 1000);
+renderMusic();
+
+/* ---------- controls ---------- */
+const lerpLog = (a, b, t) => Math.exp(Math.log(a) + (Math.log(b) - Math.log(a)) * t);
+let camKm = 0, sizeFrac = 0, headingUp = true, az = 0, tilt = 0, cloudsOn = true;
+function readZoom() { camKm = lerpLog(0.1, 30000, $('zoom').value / 1000); $('zoomv').textContent = fmtLen(camKm); }
+function readSize() { sizeFrac = lerpLog(1, 50000, $('size').value / 1000); const e = sizeFrac; $('sizev').textContent = e < 1.05 ? '×1 (true scale)' : '×' + (e < 100 ? e.toFixed(e < 10 ? 1 : 0) : Math.round(e / (e < 1000 ? 10 : 100)) * (e < 1000 ? 10 : 100)); }
+$('zoom').addEventListener('input', readZoom); $('size').addEventListener('input', readSize); readZoom(); readSize();
+const toggle = (id, fn) => $(id).addEventListener('click', () => { const b = $(id), v = b.getAttribute('aria-pressed') !== 'true'; b.setAttribute('aria-pressed', v); fn(v); });
+toggle('bHead', v => { headingUp = v; $('bHead').textContent = v ? 'Heading up' : 'North up'; });
+toggle('bClouds', v => { cloudsOn = v; earthMat.uniforms.cloudsOn.value = v ? 1 : 0; });
+toggle('bGeo', v => { geoOn = v; earthMat.uniforms.geoOn.value = v ? 1 : 0; if (v) forceDetail = true; });
+toggle('bEsri', v => { esriOn = v; forceDetail = true; });
+let trackOn = true, immersive = false, exitTimer = 0;
+toggle('bTrack', v => { trackOn = v; pastLine.visible = futLine.visible = v && !immersive; });
+function showExit() { const b = $('exitImm'); b.classList.add('show'); clearTimeout(exitTimer); exitTimer = setTimeout(() => b.classList.remove('show'), 2500); }
+function setImmersive(v) {
+  immersive = v; document.body.classList.toggle('imm', v);
+  pastLine.visible = futLine.visible = trackOn && !v; nadir.visible = !v;
+  if (v) { showExit(); try { const r = document.documentElement.requestFullscreen && document.documentElement.requestFullscreen(); if (r && r.catch) r.catch(() => {}); } catch (e) {} }
+  else if (document.fullscreenElement) { try { document.exitFullscreen().catch(() => {}); } catch (e) {} }
+}
+$('bImm').addEventListener('click', () => setImmersive(true));
+$('exitImm').addEventListener('click', () => setImmersive(false));
+addEventListener('keydown', e => {
+  if (e.target && /INPUT|TEXTAREA|SELECT/.test(e.target.tagName)) return;
+  if (e.key === 'i' || e.key === 'I') setImmersive(!immersive);
+  else if (e.key === 'Escape' && immersive) setImmersive(false);
+  else if (e.key === 'm' || e.key === 'M') $('mPlay').click();
+});
+document.addEventListener('fullscreenchange', () => { if (!document.fullscreenElement && immersive) setImmersive(false); });
+addEventListener('pointermove', () => { if (immersive) showExit(); });
+addEventListener('pointerdown', () => { if (immersive) showExit(); });
+toggle('bAur', v => { aurOn.value = v ? 1 : 0; });
+toggle('bLight', v => { earthMat.uniforms.lightOn.value = v ? 1 : 0; });
+const unitLabel = () => { $('bUnits').textContent = imperial ? 'Units: imperial' : 'Units: metric'; $('bUnits').setAttribute('aria-pressed', imperial); };
+unitLabel();
+$('bUnits').addEventListener('click', () => { imperial = !imperial; try { localStorage.setItem('issUnits', imperial ? 'imperial' : 'metric'); } catch (e) {} unitLabel(); readZoom(); renderWx(); renderDetail(); });
+const resetView = () => { az = 0; tilt = 0; };
+$('bTop').addEventListener('click', resetView);
+$('bTrue').addEventListener('click', () => { $('size').value = 0; readSize(); $('zoom').value = 99; readZoom(); });
+const cv = $('c'); const ptrs = new Map(); let pinch0 = 0, zoom0 = 0;
+cv.addEventListener('pointerdown', e => { cv.setPointerCapture(e.pointerId); ptrs.set(e.pointerId, { x: e.clientX, y: e.clientY }); if (ptrs.size === 2) { const [a, b] = [...ptrs.values()]; pinch0 = Math.hypot(a.x - b.x, a.y - b.y); zoom0 = +$('zoom').value; } });
+cv.addEventListener('pointermove', e => {
+  const p = ptrs.get(e.pointerId); if (!p) return;
+  if (ptrs.size === 1) { az -= (e.clientX - p.x) * 0.005; tilt = Math.min(1.35, Math.max(0, tilt + (e.clientY - p.y) * 0.005)); }
+  p.x = e.clientX; p.y = e.clientY;
+  if (ptrs.size === 2) { const [a, b] = [...ptrs.values()]; const d = Math.hypot(a.x - b.x, a.y - b.y); $('zoom').value = Math.max(0, Math.min(1000, zoom0 - Math.log(d / pinch0) * 300)); readZoom(); }
+});
+const up = e => ptrs.delete(e.pointerId); cv.addEventListener('pointerup', up); cv.addEventListener('pointercancel', up);
+cv.addEventListener('wheel', e => { e.preventDefault(); $('zoom').value = Math.max(0, Math.min(1000, +$('zoom').value + e.deltaY * 0.4)); readZoom(); }, { passive: false });
+cv.addEventListener('dblclick', resetView);
+
+/* ---------- frame loop ---------- */
+const X = new THREE.Vector3(), Y = new THREE.Vector3(), Z = new THREE.Vector3(), M = new THREE.Matrix4();
+let lastHud = 0;
+const fmtLat = v => Math.abs(v).toFixed(2) + '°' + (v >= 0 ? 'N' : 'S'), fmtLon = v => Math.abs(v).toFixed(2) + '°' + (v >= 0 ? 'E' : 'W');
+function frame(ts) {
+  requestAnimationFrame(frame);
+  const now = new Date();
+  const s = issAt(now); if (!s) return; cur = s;
+  const s2 = issAt(new Date(now.getTime() + 1000));
+  const sn = sunAt(now); sunDir.copy(sn.v);
+  const mn = moonAt(now); moonDir.copy(mn.v); moonMesh.position.copy(mn.v).multiplyScalar(mn.dist / RE);
+  const moonFrac = (1 - sunDir.dot(moonDir)) / 2; earthMat.uniforms.moonPhase.value = moonFrac;
+  uTime.value = (performance.now() / 1000) % 1000;
+
+  // station frame
+  Y.copy(s.p).normalize();
+  X.copy(s2.p).sub(s.p); X.addScaledVector(Y, -X.dot(Y)).normalize();
+  Z.crossVectors(X, Y);
+  M.makeBasis(X, Y, Z); iss.quaternion.setFromRotationMatrix(M); iss.position.copy(s.p);
+
+  // camera
+  const dist = camKm / RE;
+  const heading = headingUp ? X.clone() : new THREE.Vector3(0, 1, 0).addScaledVector(Y, -Y.y).normalize();
+  const side = new THREE.Vector3().crossVectors(heading, Y);
+  const h = heading.clone().multiplyScalar(Math.cos(az)).addScaledVector(side, Math.sin(az));
+  const dir = Y.clone().multiplyScalar(Math.cos(tilt)).addScaledVector(h, -Math.sin(tilt));
+  camera.position.copy(s.p).addScaledVector(dir, dist);
+  camera.up.copy(h.clone().multiplyScalar(Math.cos(tilt)).addScaledVector(Y, Math.sin(tilt)));
+  camera.lookAt(s.p);
+  camera.near = Math.max(dist * 0.02, 1e-8); camera.updateProjectionMatrix();
+
+  // station scale (exaggerated so it stays visible)
+  iss.scale.setScalar(sizeFrac / (RE * 1000));   // sizeFrac = exaggeration factor, 1 = true size
+
+  // solar arrays track the sun (rotation about the truss axis)
+  const sl = sunDir.clone().applyQuaternion(iss.quaternion.clone().invert());
+  const ang = Math.atan2(-sl.x, sl.y); sarjPort.rotation.z = sarjStbd.rotation.z = ang;
+
+  // lighting
+  const shadow = inShadow(s.p, sunDir);
+  sun.position.copy(sunDir).multiplyScalar(10); sun.intensity = shadow ? 0 : 2.1;
+  earthshine.position.copy(Y).multiplyScalar(-10); earthshine.intensity = 0.05 + 0.45 * Math.max(0, Y.dot(sunDir));
+  { const a = nadirPos.array, g = Y.clone().multiplyScalar(1.0005); a.set([s.p.x, s.p.y, s.p.z, g.x, g.y, g.z]); nadirPos.needsUpdate = true; nadir.geometry.computeBoundingSphere(); }
+  // next-stop marker: a pulsing ring of constant screen size, plus a label
+  const ns = stops[0], lab = $('stopLabel');
+  if (ns && !immersive) {
+    stopMarker.visible = true; stopMarker.position.copy(ns.place.v).multiplyScalar(1.0008); stopMarker.lookAt(ns.place.v.clone().multiplyScalar(2));
+    const cd = camera.position.distanceTo(stopMarker.position); stopMarker.scale.setScalar(cd * 0.012 * (1 + 0.25 * Math.sin(ts / 260)));
+    stopMarker.material.opacity = .55 + .35 * Math.sin(ts / 260);
+    const facing = camera.position.clone().sub(stopMarker.position).dot(ns.place.v) > 0;
+    const sp = stopMarker.position.clone().project(camera);
+    if (facing && Math.abs(sp.x) < 1 && Math.abs(sp.y) < 1 && sp.z < 1) { lab.style.display = 'block'; lab.textContent = ns.place.name; lab.style.left = (sp.x + 1) / 2 * innerWidth + 'px'; lab.style.top = (1 - sp.y) / 2 * innerHeight + 'px'; }
+    else lab.style.display = 'none';
+  } else { stopMarker.visible = false; lab.style.display = 'none'; }
+
+  // texture uploads, throttled
+  if (ts - lastWinCheck > 1000) { lastWinCheck = ts; checkWindow(s); }
+
+  // HUD
+  if (ts - lastHud > 250) {
+    lastHud = ts;
+    $('utc').textContent = now.toISOString().slice(0, 19).replace('T', ' ') + ' UTC';
+    $('pos').textContent = fmtLat(s.lat) + '  ' + fmtLon(s.lon);
+    $('alt').textContent = fmtAlt(s.h);
+    $('spd').textContent = fmtSpd(s.spd * 3600);
+    const el = Math.asin(Math.max(-1, Math.min(1, Y.dot(sunDir)))) / DEG;
+    let lst = (12 + (((s.lon - sn.lon) % 360 + 540) % 360 - 180) / 15 + 24) % 24;
+    const lstS = String(Math.floor(lst)).padStart(2, '0') + ':' + String(Math.floor(lst % 1 * 60)).padStart(2, '0');
+    $('ground').textContent = (el > 0 ? 'Daylight' : el > -6 ? 'Civil twilight' : el > -18 ? 'Twilight' : 'Night') + ' · sun ' + el.toFixed(0) + '° · solar time ' + lstS;
+    let t = shadow ? 'In Earth’s shadow' : 'Sunlit';
+    if (eclipseNext) { const m = Math.max(0, (eclipseNext.at - now) / 1000); t += ' · ' + (eclipseNext.toShadow ? 'sunset' : 'sunrise') + ' in ' + Math.floor(m / 60) + ':' + String(Math.floor(m % 60)).padStart(2, '0'); if (m <= 0) updateEclipse(); }
+    $('sunlit').textContent = t;
+    renderStops(now.getTime());
+    const wax = ((mn.lam - sn.lam) % 360 + 360) % 360 < 180;
+    const pn = moonFrac < .03 ? 'New moon' : moonFrac > .97 ? 'Full moon' : Math.abs(moonFrac - .5) < .03 ? (wax ? 'First quarter' : 'Last quarter') : (wax ? 'Waxing ' : 'Waning ') + (moonFrac < .5 ? 'crescent' : 'gibbous');
+    const mUp = Math.asin(Math.max(-1, Math.min(1, Y.dot(moonDir)))) / DEG;
+    $('moon').textContent = pn + ', ' + Math.round(moonFrac * 100) + '% lit · ' + (mUp > 0 ? 'up' : 'below the horizon') + ' at the ground below';
+  }
+  renderer.render(scene, camera);
+}
+
+/* ---------- start ---------- */
+updateTrack(); updateEclipse();
+requestAnimationFrame(frame);
+loadTLE();
+setTimeout(() => { updatePlace(); updateWeather(); }, 300);
+setInterval(updateTrack, 20000);
+updateStops(); setInterval(updateStops, 15000);
+setInterval(updatePlace, 30000);
+setInterval(updateWeather, 120000);
+setInterval(loadTLE, 6 * 3600000);
+loadAurora(); setInterval(loadAurora, 15 * 60000);
+$('srcViirs').textContent = ymd(new Date()) + ', earlier day where today is missing';
+(async () => {
+  const bm = await drawSimple(GLOBAL, 4096, 2048, 3, t => tileURL('BlueMarble_NextGeneration', 'default', '500m', 3, t.r, t.c, 'jpeg'), null);
+  setTex(tex.day, bm);
+  await refreshLive();
+  setTex(tex.night, await drawSimple(GLOBAL, 4096, 2048, 3, t => tileURL('VIIRS_Black_Marble', '2016-01-01', '500m', 3, t.r, t.c, 'png'), null));
+  const v = await drawViirs(GLOBAL, 4096, 2048, null); if (v) setTex(tex.viirs, v);
+  setInterval(refreshLive, 10 * 60000);
+})();
+}
+</script>
+</body>
+</html>

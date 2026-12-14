@@ -1,0 +1,52 @@
+# ISS live view
+
+A single-page, real-time 3D view looking down on the International Space Station as it orbits Earth. Everything on screen is driven by live data: the station's position, the clouds below it, day and night, the aurora, and the weather under the station.
+
+Open `index.html` in a desktop browser (Chrome, Edge, Safari or Firefox) with an internet connection. There is no build step and no server; the page loads its two libraries from public CDNs and fetches all data directly from the sources below.
+
+## Features
+
+- **Live orbit:** SGP4 propagation of the latest NORAD two-line elements, with the ground track for the past 50 and next 95 minutes, altitude, speed and countdown to the next orbital sunrise or sunset.
+- **Live Earth:** geostationary infrared clouds (GOES-East, GOES-West, Himawari-9, about 25–35 minutes old) and daytime true-colour clouds from GOES GeoColor over the Americas and Pacific. Europe, Africa and India use the day's VIIRS satellite pass.
+- **Sharp patch around the station:** high-resolution imagery loads around the station and follows it, down to about 300 m per pixel. Terrain comes from Esri World Imagery or NASA Blue Marble.
+- **Day and night:** a real-time terminator with twilight colours, sun glint, city lights, airglow on the limb, and moonlight from the Moon's actual position and phase. The Moon itself appears in the sky at true size and distance.
+- **Aurora:** NOAA's 30-minute OVATION aurora forecast, drawn as glowing layers 100–260 km above the night side.
+- **Lightning (simulated):** flashes appear only inside the coldest live storm tops. The storms are real, but the flash timing is invented.
+- **Weather below:** current conditions under the station, from Open-Meteo.
+- **Next stop:** the next major city or landmark along the station's path, with a countdown, which side it passes on, and day or night there.
+- **Station model:** a 3D ISS whose solar arrays track the sun. It can be shown at true scale (×1) or enlarged up to ×50,000.
+- **Immersion mode:** press **I** to hide all panels and lines and go full screen. Press **I** or **Esc** to leave.
+- **Music:** press **M** to play or pause. There are three channels:
+  - Holst's *The Planets*, *The Blue Danube* and *Clair de Lune*, performed by US military bands (public domain).
+  - A generative synth composed live in the browser.
+  - A generated drone with Cassini recordings of Saturn's radio emissions.
+- **Units:** metric or imperial.
+
+## Controls
+
+| Input | Action |
+| --- | --- |
+| Drag | Tilt and rotate the camera around the station |
+| Scroll or pinch | Camera height, from 100 m to 30,000 km |
+| Double-click | Back to the straight-down view |
+| I | Immersion mode on or off |
+| Esc | Leave immersion mode |
+| M | Play or pause music |
+
+## Data sources and credits
+
+| What | Source | Notes |
+| --- | --- | --- |
+| Orbit (TLE) | wheretheiss.at, CelesTrak | NORAD elements; built-in fallback |
+| Clouds and satellite imagery | NASA GIBS: GOES, Himawari, VIIRS NOAA-20, Blue Marble, Black Marble | NASA/NOAA/JMA |
+| Terrain close-up | Esri World Imagery | Esri, Maxar, Earthstar Geographics; subject to Esri's terms of use |
+| Aurora | NOAA SWPC OVATION | |
+| Weather | Open-Meteo | |
+| Place names | BigDataCloud reverse geocoding (free client API) | |
+| Music | Wikimedia Commons | US Air Force Band and US Marine Band recordings (works of the US government, public domain); NASA/JPL/University of Iowa Saturn radio recordings (public domain) |
+| Libraries | three.js r128, satellite.js 5.0.0 | Loaded from cdnjs and jsdelivr |
+
+## Notes
+
+- The page must be opened directly in a browser or served from a host such as GitHub Pages. Sandboxed previews that block outside network requests can't load the live data.
+- The first view takes about 15–20 seconds to load. After that, the sharp patch reloads every minute or few as the station moves, using roughly 5–15 MB each time.
