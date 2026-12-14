@@ -15,7 +15,10 @@ Open `index.html` in a desktop browser (Chrome, Edge, Safari or Firefox) with an
 - **Weather below:** current conditions under the station, from Open-Meteo.
 - **Next stop:** the next major city or landmark along the station's path, with a countdown, which side it passes on, and day or night there.
 - **Station model:** a 3D ISS whose solar arrays track the sun. It can be shown at true scale (×1) or enlarged up to ×50,000.
-- **Immersion mode:** press **I** to hide all panels and lines and go full screen. Press **I** or **Esc** to leave.
+- **Immersion mode (world tour):** press **I** to hide all panels and lines and go full screen. Press **I** or **Esc** to leave. Immersion mode works as an automatic tour:
+  - It plays the Synth drift channel, and puts back your previous music when you leave.
+  - Between stops it films the station at true size from 5–10 miles away, at a 3/4 angle looking down, while slowly circling it.
+  - As a city or landmark approaches, the camera swings round to keep it in frame behind the station. A sci-fi scanner then locks on, showing a radar sweep on the ground and a typed-out readout of coordinates, range, closest approach, live surface weather and solar time.
 - **Music:** press **M** to play or pause. There are three channels:
   - Holst's *The Planets*, *The Blue Danube* and *Clair de Lune*, performed by US military bands (public domain).
   - A generative synth composed live in the browser.

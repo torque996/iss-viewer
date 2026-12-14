@@ -143,6 +143,38 @@ body.imm #c{cursor:default}
 </section>
 </div>
 <div id="stopLabel"></div>
+<style>
+#scan{position:fixed;left:0;top:0;pointer-events:none;display:none;color:#7df3ff;font:12px/1.55 "IBM Plex Mono",ui-monospace,monospace;letter-spacing:.05em;text-shadow:0 0 6px rgba(80,230,255,.75);will-change:transform}
+body.imm #scan.on{display:block}
+#scan svg{position:absolute;left:-60px;top:-60px;width:120px;height:120px;overflow:visible}
+#scan .brk{transform:scale(1.7);opacity:.3;transition:transform .9s cubic-bezier(.2,.8,.2,1),opacity .9s}
+#scan.locked .brk{transform:scale(1);opacity:1}
+#scan .spin{animation:spin 6s linear infinite}
+#scan .spin2{animation:spin 10s linear infinite reverse}
+@keyframes spin{to{transform:rotate(360deg)}}
+#scan .lead{stroke-dasharray:4 3}
+#scanBox{position:absolute;left:84px;top:-170px;width:300px;padding:10px 14px;background:rgba(2,16,24,.55);border:1px solid rgba(110,240,255,.55);clip-path:polygon(0 0,calc(100% - 14px) 0,100% 14px,100% 100%,14px 100%,0 calc(100% - 14px));box-shadow:inset 0 0 24px rgba(60,200,255,.12)}
+#scan.flip #scanBox{left:-384px}
+#scan.flip .lead{transform:scaleX(-1)}
+#scanBox div{min-height:1.55em;white-space:pre}
+#scanBox div:nth-child(1){opacity:.8}
+#scanBox div:nth-child(2){font-size:19px;font-weight:500;letter-spacing:.08em;line-height:1.3;white-space:normal}
+#scanBox div:nth-child(3){opacity:.75}
+#ticker{position:fixed;left:50%;bottom:22px;transform:translateX(-50%);font:12.5px "IBM Plex Mono",ui-monospace,monospace;letter-spacing:.14em;color:rgba(170,240,255,.8);text-shadow:0 0 6px rgba(80,230,255,.55);display:none;pointer-events:none;white-space:nowrap;max-width:94vw;overflow:hidden;text-overflow:ellipsis}
+body.imm #ticker{display:block}
+@media(max-width:640px){#scanBox{width:230px;left:-115px;top:70px;font-size:11px}#scan.flip #scanBox{left:-115px}#scan .lead{display:none}}
+</style>
+<div id="scan" aria-hidden="true">
+  <svg viewBox="-60 -60 120 120">
+    <g class="spin"><circle r="30" fill="none" stroke="currentColor" stroke-width="1.2" stroke-dasharray="7 5" opacity=".85"/></g>
+    <g class="spin2"><circle r="40" fill="none" stroke="currentColor" stroke-width=".8" stroke-dasharray="2 10" opacity=".6"/></g>
+    <g class="brk" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M-52 -30V-52H-30M30 -52H52V-30M52 30V52H30M-30 52H-52V30"/></g>
+    <circle r="2.6" fill="currentColor"/>
+    <path class="lead" d="M44 -44L84 -84H98" fill="none" stroke="currentColor" stroke-width="1"/>
+  </svg>
+  <div id="scanBox"><div></div><div></div><div></div><div></div><div></div><div></div><div></div><div></div></div>
+</div>
+<div id="ticker" aria-live="off"></div>
 <button id="exitImm">Exit immersion (I or Esc) · M plays or pauses music</button>
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
@@ -872,7 +904,7 @@ function renderDetail() {
 function inside(w, lat, lon, mg) { const x = (((lon - w.lon0) % 360) + 360) % 360 / w.lonSpan, y = (w.lat1 - lat) / w.latSpan; return x > mg && x < 1 - mg && y > mg && y < 1 - mg; }
 function checkWindow(s) {
   const ground = camKm * Math.cos(tilt) + s.h;
-  const half = Math.min(2600, ground * Math.tan(camera.fov * DEG / 2) * Math.max(camera.aspect, 1) * 1.2 * (1 + 2.5 * Math.sin(tilt)));
+  const half = immersive ? 1500 : Math.min(2600, ground * Math.tan(camera.fov * DEG / 2) * Math.max(camera.aspect, 1) * 1.2 * (1 + 2.5 * Math.sin(tilt)));
   const halfDeg = half / 111.2;
   let L = 8; while (L > 4 && tileDeg(L) < halfDeg * 0.6) L--;
   const ah = issAt(new Date(Date.now() + 40000)) || s;
@@ -1151,7 +1183,9 @@ let trackOn = true, immersive = false, exitTimer = 0;
 toggle('bTrack', v => { trackOn = v; pastLine.visible = futLine.visible = v && !immersive; });
 function showExit() { const b = $('exitImm'); b.classList.add('show'); clearTimeout(exitTimer); exitTimer = setTimeout(() => b.classList.remove('show'), 2500); }
 function setImmersive(v) {
+  if (v === immersive) return;
   immersive = v; document.body.classList.toggle('imm', v);
+  if (v) tourEnter(); else tourExit();
   pastLine.visible = futLine.visible = trackOn && !v; nadir.visible = !v;
   if (v) { showExit(); try { const r = document.documentElement.requestFullscreen && document.documentElement.requestFullscreen(); if (r && r.catch) r.catch(() => {}); } catch (e) {} }
   else if (document.fullscreenElement) { try { document.exitFullscreen().catch(() => {}); } catch (e) {} }
@@ -1187,9 +1221,152 @@ const up = e => ptrs.delete(e.pointerId); cv.addEventListener('pointerup', up); 
 cv.addEventListener('wheel', e => { e.preventDefault(); $('zoom').value = Math.max(0, Math.min(1000, +$('zoom').value + e.deltaY * 0.4)); readZoom(); }, { passive: false });
 cv.addEventListener('dblclick', resetView);
 
+
+/* ---------- immersion: automatic world tour ----------
+   Cruise: true-scale station from 8–16 km, 3/4 view looking down, slow 360° orbit.
+   Arrival: camera swings behind the station toward the next city or landmark and keeps it framed,
+   while a sci-fi scanner locks on to it. */
+const scanMat = new THREE.ShaderMaterial({
+  uniforms: { uT: uTime, uFade: { value: 0 }, uScan: { value: 0 } },
+  transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide,
+  vertexShader: `#include <common>
+    #include <logdepthbuf_pars_vertex>
+    varying vec2 vUv;
+    void main(){ vUv=uv; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);
+    #include <logdepthbuf_vertex>
+    }`,
+  fragmentShader: `#include <common>
+    #include <logdepthbuf_pars_fragment>
+    uniform float uT,uFade,uScan; varying vec2 vUv;
+    void main(){
+      #include <logdepthbuf_fragment>
+      vec2 p=vUv*2.-1.; float r=length(p); if(r>1.) discard;
+      float a=atan(p.y,p.x);
+      float outer=smoothstep(.025,0.,abs(r-.97));
+      float ticks=step(.88,r)*step(r,.95)*step(.8,fract(a/6.2832*72.));
+      float dash=smoothstep(.012,0.,abs(r-.8))*step(.5,fract(a/6.2832*16.+uT*.08));
+      float rings=smoothstep(.03,0.,abs(fract(r*3.-uT*.5)-.5)-.44)*(1.-r)*(1.-uScan*.6);
+      float sw=mod(a-uT*1.8,6.2832); float sweep=pow(max(0.,1.-sw/1.4),3.)*smoothstep(1.,.2,r)*.9;
+      vec2 g=abs(fract(p*7.)-.5); float grid=smoothstep(.47,.5,max(g.x,g.y))*(1.-r)*.45;
+      float cross=(smoothstep(.01,0.,abs(p.x))+smoothstep(.01,0.,abs(p.y)))*step(r,.3)*step(.12,r);
+      float core=smoothstep(.06,0.,r)*(.6+.4*sin(uT*6.));
+      float fill=uScan*smoothstep(1.,.0,r)*.12;
+      float v=outer*.9+ticks*.7+dash*.8+rings*.55+sweep+grid+cross*.8+core+fill;
+      gl_FragColor=vec4(vec3(.35,.95,1.)*v*uFade,1.);
+    }`
+});
+const scanMesh = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), scanMat);
+scanMesh.visible = false; scene.add(scanMesh);
+const SCAN_KM = 45, SCAN_SECS = 12;
+const tour = { O: null, look: new THREE.Vector3(), az: 0, target: null, scanStart: 0, wx: null, fade: 0, prevMusic: null, lastText: 0 };
+const pad2 = n => String(Math.floor(n)).padStart(2, '0');
+
+function tourEnter() {
+  tour.O = null; tour.target = null; tour.fade = 0; tour.az = Math.random() * 6.28;
+  tour.prevMusic = { ch: music.ch, playing: music.playing };
+  music.ch = 'synth'; $('mCh').value = 'synth'; startMusic();
+}
+function tourExit() {
+  scanMesh.visible = false; $('scan').classList.remove('on');
+  const p = tour.prevMusic; if (!p) return;
+  music.ch = p.ch; $('mCh').value = p.ch;
+  if (p.playing) startMusic(); else pauseMusic();
+  tour.prevMusic = null;
+}
+
+function tourCamera(s, dt, now) {
+  const d = (12 + 4 * Math.sin(now / 1000 / 53)) / RE;   // 8–16 km (5–10 mi)
+  tour.az += dt * 2 * Math.PI / 110;                      // one full turn every ~2 minutes
+  const side = new THREE.Vector3().crossVectors(X, Y);
+  const a = tour.az + az;                                 // dragging still nudges the orbit
+  const h = X.clone().multiplyScalar(Math.cos(a)).addScaledVector(side, Math.sin(a));
+  const tl = 0.96;                                        // ~35° below horizontal: horizon just in frame
+  let Ot = Y.clone().multiplyScalar(Math.cos(tl) * d).addScaledVector(h, -Math.sin(tl) * d);
+  let Lt = new THREE.Vector3();
+  // arrival: the next stop is close and above the station's horizon
+  const ns = stops[0], arriving = ns && ns.t - now < 110000 && ns.t - now > -45000 && ns.place.v.clone().sub(s.p).dot(Y) < 0 && ns.place.v.dot(Y) > 0.94;
+  if (arriving) {
+    const u = ns.place.v.clone().sub(s.p).normalize();
+    const up = Y.clone().addScaledVector(u, -Y.dot(u)); if (up.length() < .1) up.copy(X); up.normalize();
+    const sd = new THREE.Vector3().crossVectors(u, up).normalize();
+    Ot = u.clone().multiplyScalar(-d).addScaledVector(up, .3 * d).addScaledVector(sd, .22 * d);
+    Lt = u.clone().multiplyScalar(3 * d);
+    if (!tour.target || tour.target.place !== ns.place) { tour.target = ns; tour.scanStart = now; tour.wx = null; fetchTargetWx(ns); } else tour.target = ns;
+  } else if (tour.target && tour.fade < .02) tour.target = null;
+  // smooth glide between cruise and arrival framings
+  const k = 1 - Math.exp(-dt / 2.2);
+  if (!tour.O) { tour.O = Ot.clone(); tour.look.copy(Lt); }
+  tour.O.lerp(Ot, k).setLength(d); tour.look.lerp(Lt, k);
+  camera.position.copy(s.p).add(tour.O);
+  const tgt = s.p.clone().add(tour.look), vd = tgt.clone().sub(camera.position).normalize();
+  const cu = Y.clone().addScaledVector(vd, -Y.dot(vd)); if (cu.length() < .05) cu.copy(X);
+  camera.up.copy(cu.normalize()); camera.lookAt(tgt);
+  camera.near = d * 0.02;
+  tour.fade += ((arriving ? 1 : 0) - tour.fade) * (1 - Math.exp(-dt / .8));
+  return arriving;
+}
+
+async function fetchTargetWx(ns) {
+  try {
+    const v = ns.place.v, lat = Math.asin(v.y) / DEG, lon = Math.atan2(-v.z, v.x) / DEG;
+    const c = (await (await fetch(`https://api.open-meteo.com/v1/forecast?latitude=${lat.toFixed(2)}&longitude=${lon.toFixed(2)}&current=temperature_2m,weather_code,cloud_cover`)).json()).current;
+    if (tour.target && tour.target.place === ns.place) tour.wx = c;
+  } catch (e) {}
+}
+
+function tourHud(s, now) {
+  const t = tour.target, box = $('scan');
+  scanMesh.visible = !!t && tour.fade > .01; scanMat.uniforms.uFade.value = tour.fade;
+  if (!t) { box.classList.remove('on'); return tourTicker(s, now); }
+  const v = t.place.v;
+  scanMesh.position.copy(v).multiplyScalar(1.0006); scanMesh.lookAt(v.clone().multiplyScalar(2)); scanMesh.scale.setScalar(SCAN_KM / RE);
+  const prog = Math.min(1, (now - tour.scanStart) / 1000 / SCAN_SECS); scanMat.uniforms.uScan.value = prog;
+  const sp = scanMesh.position.clone().project(camera);
+  const facing = camera.position.clone().sub(scanMesh.position).dot(v) > 0;
+  if (!facing || Math.abs(sp.x) > 1.1 || Math.abs(sp.y) > 1.1 || sp.z > 1) { box.classList.remove('on'); return tourTicker(s, now); }
+  box.classList.add('on'); box.style.opacity = tour.fade.toFixed(2);
+  const x = (sp.x + 1) / 2 * innerWidth, y = (1 - sp.y) / 2 * innerHeight;
+  box.style.transform = `translate(${x.toFixed(1)}px,${y.toFixed(1)}px)`;
+  box.classList.toggle('flip', x > innerWidth - 380);
+  box.classList.toggle('locked', now - tour.scanStart > 900);
+  if (now - tour.lastText < 120) return tourTicker(s, now);
+  tour.lastText = now;
+  const lat = Math.asin(v.y) / DEG, lon = Math.atan2(-v.z, v.x) / DEG;
+  const range = v.clone().sub(s.p).length() * RE;
+  const sunEl = Math.asin(v.dot(sunDir)) / DEG;
+  const lst = (12 + wrap180(lon - sunAt(new Date(now)).lon) / 15 + 24) % 24;
+  const dtp = (t.t - now) / 1000, tp = (dtp >= 0 ? 'T−' : 'T+') + pad2(Math.abs(dtp) / 60) + ':' + pad2(Math.abs(dtp) % 60);
+  const bar = '▮'.repeat(Math.round(prog * 16)) + '▯'.repeat(16 - Math.round(prog * 16));
+  const wx = tour.wx ? fmtTemp(tour.wx.temperature_2m) + ' · ' + (WMO[tour.wx.weather_code] || 'code ' + tour.wx.weather_code).toUpperCase() + ' · CLOUD ' + tour.wx.cloud_cover + '%' : 'SAMPLING…';
+  const lines = [
+    prog < 1 ? '▸ TARGET ACQUIRED' : '▸ SCAN COMPLETE',
+    t.place.name.toUpperCase(),
+    (t.place.type + ' · ' + t.place.where).toUpperCase(),
+    'LAT ' + fmtLat(lat) + '  LON ' + fmtLon(lon),
+    'RANGE ' + fmtLen(range).toUpperCase() + '  ·  CLOSEST ' + tp,
+    'SCAN ' + bar + ' ' + String(Math.round(prog * 100)).padStart(3) + '%'
+  ];
+  if (prog >= 1) lines.push('SURFACE ' + wx, 'SOLAR TIME ' + pad2(lst) + ':' + pad2(lst % 1 * 60) + ' · ' + (sunEl > 0 ? 'DAYLIGHT' : sunEl > -12 ? 'TWILIGHT' : 'NIGHT'));
+  // typewriter reveal
+  let budget = Math.floor((now - tour.scanStart) / 1000 * 90);
+  const els = $('scanBox').children;
+  for (let i = 0; i < els.length; i++) {
+    const L = lines[i] || '';
+    els[i].textContent = budget > 0 ? L.slice(0, budget) : '';
+    budget -= L.length;
+  }
+  tourTicker(s, now);
+}
+function tourTicker(s, now) {
+  const n = stops[0], el = $('ticker');
+  if (tour.target && tour.fade > .5) { el.textContent = 'SCANNING · ' + tour.target.place.name.toUpperCase(); return; }
+  el.textContent = n ? 'EN ROUTE · NEXT TARGET ' + n.place.name.toUpperCase() + ' · T−' + pad2((n.t - now) / 60000) + ':' + pad2((n.t - now) / 1000 % 60) + ' · ' + fmtSpd(s.spd * 3600).toUpperCase()
+    : 'EN ROUTE · OPEN OCEAN';
+}
+
 /* ---------- frame loop ---------- */
 const X = new THREE.Vector3(), Y = new THREE.Vector3(), Z = new THREE.Vector3(), M = new THREE.Matrix4();
-let lastHud = 0;
+let lastHud = 0, lastTs = 0;
 const fmtLat = v => Math.abs(v).toFixed(2) + '°' + (v >= 0 ? 'N' : 'S'), fmtLon = v => Math.abs(v).toFixed(2) + '°' + (v >= 0 ? 'E' : 'W');
 function frame(ts) {
   requestAnimationFrame(frame);
@@ -1207,8 +1384,10 @@ function frame(ts) {
   Z.crossVectors(X, Y);
   M.makeBasis(X, Y, Z); iss.quaternion.setFromRotationMatrix(M); iss.position.copy(s.p);
 
+  const dt = Math.min(.1, Math.max(0, (ts - lastTs) / 1000)); lastTs = ts;
   // camera
   const dist = camKm / RE;
+  if (!immersive) {
   const heading = headingUp ? X.clone() : new THREE.Vector3(0, 1, 0).addScaledVector(Y, -Y.y).normalize();
   const side = new THREE.Vector3().crossVectors(heading, Y);
   const h = heading.clone().multiplyScalar(Math.cos(az)).addScaledVector(side, Math.sin(az));
@@ -1216,10 +1395,13 @@ function frame(ts) {
   camera.position.copy(s.p).addScaledVector(dir, dist);
   camera.up.copy(h.clone().multiplyScalar(Math.cos(tilt)).addScaledVector(Y, Math.sin(tilt)));
   camera.lookAt(s.p);
-  camera.near = Math.max(dist * 0.02, 1e-8); camera.updateProjectionMatrix();
+  camera.near = Math.max(dist * 0.02, 1e-8);
+  }
+  else tourCamera(s, dt, now.getTime());
+  camera.fov = immersive ? 40 : 50; camera.updateProjectionMatrix();
 
   // station scale (exaggerated so it stays visible)
-  iss.scale.setScalar(sizeFrac / (RE * 1000));   // sizeFrac = exaggeration factor, 1 = true size
+  iss.scale.setScalar((immersive ? 1 : sizeFrac) / (RE * 1000));   // sizeFrac = exaggeration factor, 1 = true size
 
   // solar arrays track the sun (rotation about the truss axis)
   const sl = sunDir.clone().applyQuaternion(iss.quaternion.clone().invert());
@@ -1265,6 +1447,7 @@ function frame(ts) {
     const mUp = Math.asin(Math.max(-1, Math.min(1, Y.dot(moonDir)))) / DEG;
     $('moon').textContent = pn + ', ' + Math.round(moonFrac * 100) + '% lit · ' + (mUp > 0 ? 'up' : 'below the horizon') + ' at the ground below';
   }
+  if (immersive) tourHud(s, now.getTime()); else { scanMesh.visible = false; tour.fade = 0; }
   renderer.render(scene, camera);
 }
 
