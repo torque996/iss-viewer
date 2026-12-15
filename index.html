@@ -162,6 +162,7 @@ body.imm #scan.on{display:block}
 #scanBox div:nth-child(3){opacity:.75}
 #ticker{position:fixed;left:50%;bottom:22px;transform:translateX(-50%);font:12.5px "IBM Plex Mono",ui-monospace,monospace;letter-spacing:.14em;color:rgba(170,240,255,.8);text-shadow:0 0 6px rgba(80,230,255,.55);display:none;pointer-events:none;white-space:nowrap;max-width:94vw;overflow:hidden;text-overflow:ellipsis}
 body.imm #ticker{display:block}
+#fade{position:fixed;inset:0;background:#000;opacity:0;pointer-events:none}
 @media(max-width:640px){#scanBox{width:230px;left:-115px;top:70px;font-size:11px}#scan.flip #scanBox{left:-115px}#scan .lead{display:none}}
 </style>
 <div id="scan" aria-hidden="true">
@@ -175,6 +176,7 @@ body.imm #ticker{display:block}
   <div id="scanBox"><div></div><div></div><div></div><div></div><div></div><div></div><div></div><div></div></div>
 </div>
 <div id="ticker" aria-live="off"></div>
+<div id="fade"></div>
 <button id="exitImm">Exit immersion (I or Esc) · M plays or pauses music</button>
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
@@ -1258,11 +1260,11 @@ const scanMat = new THREE.ShaderMaterial({
 const scanMesh = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), scanMat);
 scanMesh.visible = false; scene.add(scanMesh);
 const SCAN_KM = 45, SCAN_SECS = 12;
-const tour = { O: null, look: new THREE.Vector3(), az: 0, target: null, scanStart: 0, wx: null, fade: 0, prevMusic: null, lastText: 0 };
+const tour = { O: null, look: new THREE.Vector3(), up: null, mode: null, modeStart: 0, fb: null, fov: 40, az: 0, target: null, scanStart: 0, wx: null, fade: 0, prevMusic: null, lastText: 0 };
 const pad2 = n => String(Math.floor(n)).padStart(2, '0');
 
 function tourEnter() {
-  tour.O = null; tour.target = null; tour.fade = 0; tour.az = Math.random() * 6.28;
+  tour.O = null; tour.target = null; tour.fade = 0; tour.az = Math.random() * 6.28; tour.mode = 'orbit'; tour.modeStart = Date.now(); tour.fb = null;
   tour.prevMusic = { ch: music.ch, playing: music.playing };
   music.ch = 'synth'; $('mCh').value = 'synth'; startMusic();
 }
@@ -1274,35 +1276,82 @@ function tourExit() {
   tour.prevMusic = null;
 }
 
+const CAMS = { orbit: { dur: 45, label: 'ORBIT CAM' }, top: { dur: 35, label: 'OVERHEAD CAM' }, flyby: { dur: 38, label: 'FLYBY CAM' } };
+const CAM_ORDER = ['orbit', 'top', 'flyby'];
+function dipBlack() {   // quick cinematic cut through black
+  const f = $('fade'); f.style.transition = 'none'; f.style.opacity = '1'; void f.offsetWidth;
+  f.style.transition = 'opacity .7s ease-out'; f.style.opacity = '0';
+}
+function setCam(mode, now) {
+  const wasFly = tour.mode === 'flyby';
+  tour.mode = mode; tour.modeStart = now; tour.fb = null;
+  if (wasFly || mode === 'flyby') { dipBlack(); tour.O = null; }
+}
 function tourCamera(s, dt, now) {
   const d = (12 + 4 * Math.sin(now / 1000 / 53)) / RE;   // 8–16 km (5–10 mi)
   tour.az += dt * 2 * Math.PI / 110;                      // one full turn every ~2 minutes
   const side = new THREE.Vector3().crossVectors(X, Y);
   const a = tour.az + az;                                 // dragging still nudges the orbit
   const h = X.clone().multiplyScalar(Math.cos(a)).addScaledVector(side, Math.sin(a));
-  const tl = 0.96;                                        // ~35° below horizontal: horizon just in frame
-  let Ot = Y.clone().multiplyScalar(Math.cos(tl) * d).addScaledVector(h, -Math.sin(tl) * d);
-  let Lt = new THREE.Vector3();
   // arrival: the next stop is close and above the station's horizon
   const ns = stops[0], arriving = ns && ns.t - now < 110000 && ns.t - now > -45000 && ns.place.v.clone().sub(s.p).dot(Y) < 0 && ns.place.v.dot(Y) > 0.94;
+  if (arriving) {
+    if (tour.mode === 'flyby') setCam('orbit', now);
+    if (!tour.target || tour.target.place !== ns.place) { tour.target = ns; tour.scanStart = now; tour.wx = null; fetchTargetWx(ns); } else tour.target = ns;
+  } else {
+    if (tour.target && tour.fade < .02) tour.target = null;
+    if (!tour.mode) { tour.mode = 'orbit'; tour.modeStart = now; }
+    if ((now - tour.modeStart) / 1000 > CAMS[tour.mode].dur) setCam(CAM_ORDER[(CAM_ORDER.indexOf(tour.mode) + 1) % CAM_ORDER.length], now);
+  }
+  tour.fade += ((arriving ? 1 : 0) - tour.fade) * (1 - Math.exp(-dt / .8));
+  tour.fov = 40;
+
+  // flyby: a fixed point in space 8–16 km off the station's path; the station streaks past
+  if (!arriving && tour.mode === 'flyby') {
+    if (!tour.fb || now > tour.fb.end) {
+      const T = 6500 + Math.random() * 2500, f1 = issAt(new Date(now + T)), f2 = issAt(new Date(now + T + 1000));
+      const y = f1.p.clone().normalize(), vel = f2.p.clone().sub(f1.p); vel.addScaledVector(y, -vel.dot(y)).normalize();
+      const sv = new THREE.Vector3().crossVectors(vel, y), sgn = Math.random() < .5 ? -1 : 1;
+      tour.fbN = (tour.fbN || 0) + 1;
+      const vert = (tour.fbN % 2 ? 1 : -1) * (2 + Math.random() * 3);           // alternate just above / just below the path
+      tour.fb = { P: f1.p.clone().addScaledVector(sv, sgn * (8 + Math.random() * 8) / RE).addScaledVector(y, vert / RE), end: now + T + 5000 };
+      if (tour.fbN > 1 && tour.fbStarted) dipBlack();
+      tour.fbStarted = true;
+    }
+    camera.position.copy(tour.fb.P);
+    const dv = s.p.clone().sub(camera.position), dk = dv.length() * RE;
+    tour.fov = Math.max(5, Math.min(40, 0.6 / dk / DEG));                    // telephoto tracking: zooms out as it nears
+    const vd = dv.normalize(), cu = Y.clone().addScaledVector(vd, -Y.dot(vd));
+    camera.up.copy(cu.normalize()); camera.lookAt(s.p);
+    camera.near = Math.max(1e-7, dk / RE * 0.02);
+    tour.O = null;
+    return arriving;
+  }
+  tour.fbStarted = false;
+
+  let Ot, Lt = new THREE.Vector3(), upHint = Y.clone();
   if (arriving) {
     const u = ns.place.v.clone().sub(s.p).normalize();
     const up = Y.clone().addScaledVector(u, -Y.dot(u)); if (up.length() < .1) up.copy(X); up.normalize();
     const sd = new THREE.Vector3().crossVectors(u, up).normalize();
     Ot = u.clone().multiplyScalar(-d).addScaledVector(up, .3 * d).addScaledVector(sd, .22 * d);
     Lt = u.clone().multiplyScalar(3 * d);
-    if (!tour.target || tour.target.place !== ns.place) { tour.target = ns; tour.scanStart = now; tour.wx = null; fetchTargetWx(ns); } else tour.target = ns;
-  } else if (tour.target && tour.fade < .02) tour.target = null;
-  // smooth glide between cruise and arrival framings
+  } else if (tour.mode === 'top') {
+    Ot = Y.clone().multiplyScalar(d).addScaledVector(h, -.02 * d);           // straight down, view slowly rotating
+    upHint = h.clone();
+  } else {
+    const tl = 0.96;                                                         // ~35° below horizontal: horizon just in frame
+    Ot = Y.clone().multiplyScalar(Math.cos(tl) * d).addScaledVector(h, -Math.sin(tl) * d);
+  }
+  // smooth glide between framings
   const k = 1 - Math.exp(-dt / 2.2);
-  if (!tour.O) { tour.O = Ot.clone(); tour.look.copy(Lt); }
-  tour.O.lerp(Ot, k).setLength(d); tour.look.lerp(Lt, k);
+  if (!tour.O) { tour.O = Ot.clone(); tour.look.copy(Lt); tour.up = upHint.clone(); }
+  tour.O.lerp(Ot, k).setLength(d); tour.look.lerp(Lt, k); tour.up.lerp(upHint, k).normalize();
   camera.position.copy(s.p).add(tour.O);
   const tgt = s.p.clone().add(tour.look), vd = tgt.clone().sub(camera.position).normalize();
-  const cu = Y.clone().addScaledVector(vd, -Y.dot(vd)); if (cu.length() < .05) cu.copy(X);
+  const cu = tour.up.clone().addScaledVector(vd, -tour.up.dot(vd)); if (cu.length() < .05) cu.copy(X);
   camera.up.copy(cu.normalize()); camera.lookAt(tgt);
   camera.near = d * 0.02;
-  tour.fade += ((arriving ? 1 : 0) - tour.fade) * (1 - Math.exp(-dt / .8));
   return arriving;
 }
 
@@ -1360,8 +1409,9 @@ function tourHud(s, now) {
 function tourTicker(s, now) {
   const n = stops[0], el = $('ticker');
   if (tour.target && tour.fade > .5) { el.textContent = 'SCANNING · ' + tour.target.place.name.toUpperCase(); return; }
-  el.textContent = n ? 'EN ROUTE · NEXT TARGET ' + n.place.name.toUpperCase() + ' · T−' + pad2((n.t - now) / 60000) + ':' + pad2((n.t - now) / 1000 % 60) + ' · ' + fmtSpd(s.spd * 3600).toUpperCase()
-    : 'EN ROUTE · OPEN OCEAN';
+  const cam = CAMS[tour.mode] ? CAMS[tour.mode].label + ' · ' : '';
+  el.textContent = n ? cam + 'EN ROUTE · NEXT TARGET ' + n.place.name.toUpperCase() + ' · T−' + pad2((n.t - now) / 60000) + ':' + pad2((n.t - now) / 1000 % 60) + ' · ' + fmtSpd(s.spd * 3600).toUpperCase()
+    : cam + 'EN ROUTE · OPEN OCEAN';
 }
 
 /* ---------- frame loop ---------- */
@@ -1398,7 +1448,7 @@ function frame(ts) {
   camera.near = Math.max(dist * 0.02, 1e-8);
   }
   else tourCamera(s, dt, now.getTime());
-  camera.fov = immersive ? 40 : 50; camera.updateProjectionMatrix();
+  camera.fov = immersive ? tour.fov : 50; camera.updateProjectionMatrix();
 
   // station scale (exaggerated so it stays visible)
   iss.scale.setScalar((immersive ? 1 : sizeFrac) / (RE * 1000));   // sizeFrac = exaggeration factor, 1 = true size

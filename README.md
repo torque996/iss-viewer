@@ -17,7 +17,10 @@ Open `index.html` in a desktop browser (Chrome, Edge, Safari or Firefox) with an
 - **Station model:** a 3D ISS whose solar arrays track the sun. It can be shown at true scale (×1) or enlarged up to ×50,000.
 - **Immersion mode (world tour):** press **I** to hide all panels and lines and go full screen. Press **I** or **Esc** to leave. Immersion mode works as an automatic tour:
   - It plays the Synth drift channel, and puts back your previous music when you leave.
-  - Between stops it films the station at true size from 5–10 miles away, at a 3/4 angle looking down, while slowly circling it.
+  - Between stops it rotates through three cameras, all at true scale:
+    - **Orbit cam:** a 3/4 view looking down from 5–10 miles away, slowly circling the station (45 s).
+    - **Overhead cam:** straight down from 5–10 miles above, with the view slowly turning (35 s).
+    - **Flyby cam:** fixed points in space 5–10 miles off the station's path, alternating just above and just below it. The station streaks past at 17,000 mph while a telephoto lens tracks and zooms (about 38 s, three passes).
   - As a city or landmark approaches, the camera swings round to keep it in frame behind the station. A sci-fi scanner then locks on, showing a radar sweep on the ground and a typed-out readout of coordinates, range, closest approach, live surface weather and solar time.
 - **Music:** press **M** to play or pause. There are three channels:
   - Holst's *The Planets*, *The Blue Danube* and *Clair de Lune*, performed by US military bands (public domain).
