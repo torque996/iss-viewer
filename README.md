@@ -21,6 +21,7 @@ Open `index.html` in a desktop browser (Chrome, Edge, Safari or Firefox) with an
     - **Orbit cam:** a 3/4 view looking down from 5–10 miles away, slowly circling the station (45 s).
     - **Overhead cam:** straight down from 5–10 miles above, with the view slowly turning (35 s).
     - **Flyby cam:** fixed points in space 5–10 miles off the station's path, alternating just above and just below it. The station streaks past at 17,000 mph while a telephoto lens tracks and zooms (about 38 s, three passes).
+  - In immersion, two extra-sharp Esri patches load. One is about 10° across at about 300–350 m per pixel, following the station. The other is a city zoom of about 1.2° at about 30–40 m per pixel, around each scanned stop. Over these patches, VIIRS imagery contributes only its clouds, so the sharp ground shows through clear sky.
   - As a city or landmark approaches, the camera swings round to keep it in frame behind the station. A sci-fi scanner then locks on, showing a radar sweep on the ground and a typed-out readout of coordinates, range, closest approach, live surface weather and solar time.
 - **Music:** press **M** to play or pause. There are three channels:
   - Holst's *The Planets*, *The Blue Danube* and *Clair de Lune*, performed by US military bands (public domain).

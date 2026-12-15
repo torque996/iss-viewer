@@ -173,7 +173,7 @@ body.imm #ticker{display:block}
     <circle r="2.6" fill="currentColor"/>
     <path class="lead" d="M44 -44L84 -84H98" fill="none" stroke="currentColor" stroke-width="1"/>
   </svg>
-  <div id="scanBox"><div></div><div></div><div></div><div></div><div></div><div></div><div></div><div></div></div>
+  <div id="scanBox"><div></div><div></div><div></div><div></div><div></div><div></div><div></div><div></div><div></div></div>
 </div>
 <div id="ticker" aria-live="off"></div>
 <div id="fade"></div>
@@ -222,7 +222,7 @@ const tex = { day: mkTex(mkCanvas(64, 32, '#0a1c33')), night: mkTex(mkCanvas(64,
 for (const t of Object.values(tex)) t.wrapS = THREE.RepeatWrapping;
 function setTex(t, canvas) { t.image = canvas; t.needsUpdate = true; }
 const DL = {};
-for (const k of ['S', 'V', 'I', 'G', 'N']) DL[k] = { tex: mkTex(mkCanvas(1, 1)), win: new THREE.Vector4(0, 0, 0, 0) };
+for (const k of ['S', 'V', 'I', 'G', 'N', 'F', 'C']) DL[k] = { tex: mkTex(mkCanvas(1, 1)), win: new THREE.Vector4(0, 0, 0, 0) };
 function setDetail(k, canvas, w) { setTex(DL[k].tex, canvas); DL[k].win.set(w.lon0, w.lat1, w.lonSpan, w.latSpan); }
 
 /* ---------- earth ---------- */
@@ -231,8 +231,8 @@ const uTime = { value: 0 };
 const earthMat = new THREE.ShaderMaterial({
   uniforms: {
     dayT: { value: tex.day }, nightT: { value: tex.night }, viirsT: { value: tex.viirs }, cloudT: { value: tex.cloud }, geoT: { value: tex.geo },
-    dS: { value: DL.S.tex }, dV: { value: DL.V.tex }, dI: { value: DL.I.tex }, dG: { value: DL.G.tex }, dN: { value: DL.N.tex },
-    wS: { value: DL.S.win }, wV: { value: DL.V.win }, wI: { value: DL.I.win }, wG: { value: DL.G.win }, wN: { value: DL.N.win },
+    dS: { value: DL.S.tex }, dV: { value: DL.V.tex }, dI: { value: DL.I.tex }, dG: { value: DL.G.tex }, dN: { value: DL.N.tex }, dF: { value: DL.F.tex }, dC: { value: DL.C.tex },
+    wS: { value: DL.S.win }, wV: { value: DL.V.win }, wI: { value: DL.I.win }, wG: { value: DL.G.win }, wN: { value: DL.N.win }, wF: { value: DL.F.win }, wC: { value: DL.C.win },
     sunDir: { value: sunDir }, cloudsOn: { value: 1 }, geoOn: { value: 1 },
     moonDir: { value: moonDir }, moonPhase: { value: 0 }, uTime, lightOn: { value: 1 }
   },
@@ -247,8 +247,8 @@ const earthMat = new THREE.ShaderMaterial({
   fragmentShader: `
     #include <common>
     #include <logdepthbuf_pars_fragment>
-    uniform sampler2D dayT,nightT,viirsT,cloudT,geoT,dS,dV,dI,dG,dN;
-    uniform vec4 wS,wV,wI,wG,wN; uniform vec3 sunDir,moonDir; uniform float cloudsOn,geoOn,moonPhase,uTime,lightOn;
+    uniform sampler2D dayT,nightT,viirsT,cloudT,geoT,dS,dV,dI,dG,dN,dF,dC;
+    uniform vec4 wS,wV,wI,wG,wN,wF,wC; uniform vec3 sunDir,moonDir; uniform float cloudsOn,geoOn,moonPhase,uTime,lightOn;
     varying vec2 vUv; varying vec3 vN; varying vec3 vW;
     vec4 det(sampler2D t, vec4 w, float lat, float lon, out float m){
       if(w.z<=0.){ m=0.; return vec4(0.); }
@@ -266,12 +266,17 @@ const earthMat = new THREE.ShaderMaterial({
       vec4 geo=texture2D(geoT,vUv); vec3 L=texture2D(nightT,vUv).rgb;
       float m; vec4 d;
       d=det(dS,wS,lat,lon,m); bm=mix(bm,d.rgb,m*d.a);
+      d=det(dF,wF,lat,lon,m); bm=mix(bm,d.rgb,m*d.a); float sharp=m*d.a;
+      d=det(dC,wC,lat,lon,m); bm=mix(bm,d.rgb,m*d.a); sharp=max(sharp,m*d.a);
       d=det(dV,wV,lat,lon,m); vi=mix(vi,d,m);
       d=det(dI,wI,lat,lon,m); cl=mix(cl,d,m*d.a);
       d=det(dG,wG,lat,lon,m); geo=mix(geo,d,m);
       d=det(dN,wN,lat,lon,m); L=mix(L,d.rgb,m*d.a);
       float cov=cl.g*cloudsOn;
       float vw=vi.a*(1.-cov)*cloudsOn;
+      // over the sharp patches keep only VIIRS clouds, so the sharp ground shows through clear sky
+      float vl=dot(vi.rgb,vec3(.3,.59,.11)), vsat=max(vi.r,max(vi.g,vi.b))-min(vi.r,min(vi.g,vi.b));
+      vw*=mix(1.,smoothstep(.3,.6,vl)*(1.-smoothstep(.1,.28,vsat)),sharp);
       vec3 surf=mix(bm,vi.rgb,vw);
       float ir=cl.r;
       float cloud=smoothstep(0.47,0.80,ir)*cov;
@@ -733,8 +738,9 @@ async function loadTLE() {
 }
 
 /* ---------- tile loading (two priority queues; stale detail requests are dropped) ---------- */
-let qActive = 0, qDone = 0, qTotal = 0, detailGen = 0; const hiQ = [], loQ = [];
-const stale = gen => gen != null && gen !== detailGen;
+let qActive = 0, qDone = 0, qTotal = 0; const hiQ = [], loQ = [];
+const gens = { D: 0, F: 0, C: 0 };   // one generation counter per patch; older requests are dropped
+const stale = g => g != null && gens[g.k] !== g.n;
 function progress() { const b = $('bar'); b.style.width = (qTotal ? 100 * qDone / qTotal : 100) + '%'; b.style.opacity = qDone >= qTotal ? 0 : 1; }
 function getBitmap(url, gen, hi) {
   qTotal++; progress();
@@ -918,8 +924,33 @@ function checkWindow(s) {
   const r0 = Math.max(0, Math.min(nr - 4, Math.round((90 - latC) / T - 2)));
   const c0 = Math.round((lonC + 180) / T - nLon / 2);
   curWin = { lon0: -180 + c0 * T, lat1: 90 - r0 * T, lonSpan: nLon * T, latSpan: Math.min(4 * T, 180) }; curL = L;
-  buildDetail(curWin, L, ++detailGen);
+  buildDetail(curWin, L, { k: 'D', n: ++gens.D });
 }
+
+/* ---------- immersion: extra-sharp Esri patches (focus around the station, city zoom at each stop) ---------- */
+let focusWin = null;
+function clearSharp() {
+  gens.F++; gens.C++; focusWin = null; tour.cityPlace = null; tour.cityRes = null;
+  for (const k of ['F', 'C']) setDetail(k, mkCanvas(1, 1), { lon0: 0, lat1: 0, lonSpan: 0, latSpan: 0 });
+}
+function checkFocus(s) {   // ~10° patch at ~300–350 m/px, led 50 s ahead of the station
+  const ah = issAt(new Date(Date.now() + 50000)) || s, a2 = issAt(new Date(Date.now() + 30000)) || s;
+  if (focusWin && inside(focusWin, s.lat, s.lon, .2) && inside(focusWin, a2.lat, a2.lon, .2)) return;
+  const latSpan = 10, lonSpan = Math.min(25, 10 / Math.max(Math.cos(ah.lat * DEG), .4));
+  const w = { lon0: ah.lon - lonSpan / 2, lat1: Math.min(89, ah.lat + latSpan / 2), lonSpan, latSpan };
+  focusWin = w; const g = { k: 'F', n: ++gens.F }, dm = dims(w, 1e9, 4096);
+  drawEsri(w, dm.W, dm.H, g).then(c => { if (c && !stale(g)) setDetail('F', c, w); }).catch(() => {});
+}
+function cityZoom(place) {   // ~1.2° patch at ~30–40 m/px around the target
+  if (tour.cityPlace === place) return; tour.cityPlace = place;
+  const v = place.v, lat = Math.asin(v.y) / DEG, lon = Math.atan2(-v.z, v.x) / DEG;
+  const latSpan = 1.2, lonSpan = 1.2 / Math.max(Math.cos(lat * DEG), .3);
+  const w = { lon0: lon - lonSpan / 2, lat1: lat + latSpan / 2, lonSpan, latSpan };
+  const g = { k: 'C', n: ++gens.C }, dm = dims(w, 1e9, 4096);
+  tour.cityRes = 111.2 / dm.pd;
+  drawEsri(w, dm.W, dm.H, g).then(c => { if (c && !stale(g)) setDetail('C', c, w); }).catch(() => {});
+}
+
 
 
 /* ---------- HUD data (weather + place) ---------- */
@@ -1269,6 +1300,7 @@ function tourEnter() {
   music.ch = 'synth'; $('mCh').value = 'synth'; startMusic();
 }
 function tourExit() {
+  clearSharp();
   scanMesh.visible = false; $('scan').classList.remove('on');
   const p = tour.prevMusic; if (!p) return;
   music.ch = p.ch; $('mCh').value = p.ch;
@@ -1297,7 +1329,7 @@ function tourCamera(s, dt, now) {
   const ns = stops[0], arriving = ns && ns.t - now < 110000 && ns.t - now > -45000 && ns.place.v.clone().sub(s.p).dot(Y) < 0 && ns.place.v.dot(Y) > 0.94;
   if (arriving) {
     if (tour.mode === 'flyby') setCam('orbit', now);
-    if (!tour.target || tour.target.place !== ns.place) { tour.target = ns; tour.scanStart = now; tour.wx = null; fetchTargetWx(ns); } else tour.target = ns;
+    if (!tour.target || tour.target.place !== ns.place) { tour.target = ns; tour.scanStart = now; tour.wx = null; fetchTargetWx(ns); cityZoom(ns.place); } else tour.target = ns;
   } else {
     if (tour.target && tour.fade < .02) tour.target = null;
     if (!tour.mode) { tour.mode = 'orbit'; tour.modeStart = now; }
@@ -1395,7 +1427,7 @@ function tourHud(s, now) {
     'RANGE ' + fmtLen(range).toUpperCase() + '  ·  CLOSEST ' + tp,
     'SCAN ' + bar + ' ' + String(Math.round(prog * 100)).padStart(3) + '%'
   ];
-  if (prog >= 1) lines.push('SURFACE ' + wx, 'SOLAR TIME ' + pad2(lst) + ':' + pad2(lst % 1 * 60) + ' · ' + (sunEl > 0 ? 'DAYLIGHT' : sunEl > -12 ? 'TWILIGHT' : 'NIGHT'));
+  if (prog >= 1) lines.push('SURFACE ' + wx, 'SOLAR TIME ' + pad2(lst) + ':' + pad2(lst % 1 * 60) + ' · ' + (sunEl > 0 ? 'DAYLIGHT' : sunEl > -12 ? 'TWILIGHT' : 'NIGHT'), tour.cityRes ? 'IMAGERY ' + fmtLen(tour.cityRes).toUpperCase() + '/PX · ZOOM LOCKED' : '');
   // typewriter reveal
   let budget = Math.floor((now - tour.scanStart) / 1000 * 90);
   const els = $('scanBox').children;
@@ -1416,7 +1448,7 @@ function tourTicker(s, now) {
 
 /* ---------- frame loop ---------- */
 const X = new THREE.Vector3(), Y = new THREE.Vector3(), Z = new THREE.Vector3(), M = new THREE.Matrix4();
-let lastHud = 0, lastTs = 0;
+let lastHud = 0, lastTs = 0, lastFocus = 0;
 const fmtLat = v => Math.abs(v).toFixed(2) + '°' + (v >= 0 ? 'N' : 'S'), fmtLon = v => Math.abs(v).toFixed(2) + '°' + (v >= 0 ? 'E' : 'W');
 function frame(ts) {
   requestAnimationFrame(frame);
@@ -1497,7 +1529,7 @@ function frame(ts) {
     const mUp = Math.asin(Math.max(-1, Math.min(1, Y.dot(moonDir)))) / DEG;
     $('moon').textContent = pn + ', ' + Math.round(moonFrac * 100) + '% lit · ' + (mUp > 0 ? 'up' : 'below the horizon') + ' at the ground below';
   }
-  if (immersive) tourHud(s, now.getTime()); else { scanMesh.visible = false; tour.fade = 0; }
+  if (immersive) { tourHud(s, now.getTime()); if (ts - lastFocus > 1000) { lastFocus = ts; checkFocus(s); } } else { scanMesh.visible = false; tour.fade = 0; }
   renderer.render(scene, camera);
 }
 
