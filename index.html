@@ -1369,8 +1369,9 @@ function tourCamera(s, dt, now) {
     Ot = u.clone().multiplyScalar(-d).addScaledVector(up, .3 * d).addScaledVector(sd, .22 * d);
     Lt = u.clone().multiplyScalar(3 * d);
   } else if (tour.mode === 'top') {
-    Ot = Y.clone().multiplyScalar(d).addScaledVector(h, -.02 * d);           // straight down, view slowly rotating
-    upHint = h.clone();
+    const hf = X.clone().multiplyScalar(Math.cos(az)).addScaledVector(side, Math.sin(az));   // fixed: direction of travel at the top (drag still turns it)
+    Ot = Y.clone().multiplyScalar(d).addScaledVector(hf, -.02 * d);          // straight down, no pan
+    upHint = hf;
   } else {
     const tl = 0.96;                                                         // ~35° below horizontal: horizon just in frame
     Ot = Y.clone().multiplyScalar(Math.cos(tl) * d).addScaledVector(h, -Math.sin(tl) * d);
