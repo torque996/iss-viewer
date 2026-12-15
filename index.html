@@ -439,6 +439,53 @@ function buildISS() {
 }
 const iss = buildISS(); scene.add(iss);
 
+/* ---------- the Cupola: 7-window observation dome on Node 3's Earth-facing port (true scale, metres) ---------- */
+const cupola = new THREE.Group();
+{
+  const white = new THREE.MeshStandardMaterial({ color: 0xeeeeea, roughness: .65, metalness: .1 });
+  const node3 = new THREE.Mesh(new THREE.CylinderGeometry(2.2, 2.2, 7, 24), white); node3.rotation.x = Math.PI / 2; node3.position.set(-1.5, 0, -5.5); iss.add(node3);
+  const panel = new THREE.MeshStandardMaterial({ color: 0xe9e7e1, roughness: .85, metalness: .05, emissive: 0x2a2a27, side: THREE.DoubleSide });
+  const frameM = new THREE.MeshStandardMaterial({ color: 0x3b3f46, roughness: .4, metalness: .7, emissive: 0x0a0b0c, side: THREE.DoubleSide });
+  const glass = new THREE.MeshBasicMaterial({ color: 0x9fd8ff, transparent: true, opacity: .05, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending });
+  const rail = new THREE.MeshStandardMaterial({ color: 0x5d7088, roughness: .5, metalness: .4 });
+  const screen = new THREE.MeshStandardMaterial({ color: 0x0a1118, emissive: 0x123a58, roughness: .3 });
+  const H = 1.5, Rb = 1.35, Rt = .62;
+  const hex = (r, y) => Array.from({ length: 6 }, (_, k) => new THREE.Vector3(r * Math.cos(k * Math.PI / 3 + Math.PI / 6), y, r * Math.sin(k * Math.PI / 3 + Math.PI / 6)));
+  const B = hex(Rb, 0), T = hex(Rt, -H);
+  const mesh = (pos, mat) => { const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.computeVertexNormals(); cupola.add(new THREE.Mesh(g, mat)); };
+  function ring(q, f1, f2, mat) {   // band between the quad inset by f1 and by f2 toward its centre
+    const c = q.reduce((s, v) => s.add(v), new THREE.Vector3()).multiplyScalar(.25);
+    const o = q.map(v => v.clone().lerp(c, f1)), i = q.map(v => v.clone().lerp(c, f2)), pos = [];
+    for (let k = 0; k < 4; k++) { const a = o[k], b = o[(k + 1) % 4], ci = i[(k + 1) % 4], d = i[k]; pos.push(...a.toArray(), ...b.toArray(), ...ci.toArray(), ...a.toArray(), ...ci.toArray(), ...d.toArray()); }
+    mesh(pos, mat); return i;
+  }
+  for (let k = 0; k < 6; k++) {   // six trapezoidal side windows
+    const q = [B[k], B[(k + 1) % 6], T[(k + 1) % 6], T[k]];
+    ring(q, 0, .15, panel); const w = ring(q, .15, .23, frameM);
+    mesh([...w[0].toArray(), ...w[1].toArray(), ...w[2].toArray(), ...w[0].toArray(), ...w[2].toArray(), ...w[3].toArray()], glass);
+  }
+  const flat = g => { g.rotateX(Math.PI / 2); g.translate(0, -H, 0); return g; };
+  const hs = new THREE.Shape(T.map(v => new THREE.Vector2(v.x, v.z))); const hole = new THREE.Path(); hole.absarc(0, 0, .48, 0, Math.PI * 2, true); hs.holes.push(hole);
+  cupola.add(new THREE.Mesh(flat(new THREE.ShapeGeometry(hs, 48)), panel));                   // central panel
+  cupola.add(new THREE.Mesh(flat(new THREE.RingGeometry(.40, .48, 64)), frameM));            // 80 cm window frame
+  cupola.add(new THREE.Mesh(flat(new THREE.CircleGeometry(.40, 64)), glass));
+  const wall = new THREE.Mesh(new THREE.CylinderGeometry(Rb * 1.03, Rb * 1.03, .9, 48, 1, true), panel); wall.position.y = .45; cupola.add(wall);
+  const coll = new THREE.Shape(); coll.absarc(0, 0, Rb * 1.03, 0, Math.PI * 2, false);   // collar closing the gap between hexagon and round hatch
+  coll.holes.push(new THREE.Path(B.map(v => new THREE.Vector2(v.x, v.z))));
+  const cg = new THREE.ShapeGeometry(coll, 48); cg.rotateX(Math.PI / 2); cupola.add(new THREE.Mesh(cg, panel));
+  const hatch = new THREE.Mesh(new THREE.TorusGeometry(Rb * 1.01, .045, 8, 48), frameM); hatch.rotation.x = Math.PI / 2; cupola.add(hatch);
+  for (const k of [0, 2, 4]) {   // handrails along the base
+    const a = B[k], b = B[(k + 1) % 6], m = a.clone().add(b).multiplyScalar(.5).multiplyScalar(.9); m.y = .12;
+    const r = new THREE.Mesh(new THREE.CylinderGeometry(.016, .016, a.distanceTo(b) * .6, 8), rail);
+    r.position.copy(m); r.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), b.clone().sub(a).normalize()); cupola.add(r);
+  }
+  for (const [k, dy] of [[1, .32], [3, .3]]) {   // robotic workstation screens near the hatch
+    const a = B[k], b = B[(k + 1) % 6], m = a.clone().add(b).multiplyScalar(.5).multiplyScalar(.93); m.y = dy;
+    const s = new THREE.Mesh(new THREE.BoxGeometry(.3, .19, .02), screen); s.position.copy(m); s.lookAt(0, dy - .1, 0); cupola.add(s);
+  }
+  cupola.position.set(-1.5, -2.2, -5.5); iss.add(cupola);
+}
+
 /* ---------- aurora: NOAA OVATION forecast drawn on stacked shells 100–260 km up ---------- */
 const aurC = mkCanvas(360, 181, '#000'), aurTex = new THREE.CanvasTexture(aurC);
 aurTex.wrapS = THREE.RepeatWrapping; aurTex.generateMipmaps = false; aurTex.minFilter = THREE.LinearFilter;
@@ -1337,16 +1384,17 @@ function tourExit() {
   tour.prevMusic = null;
 }
 
-const CAMS = { orbit: { dur: 45, label: 'ORBIT CAM' }, top: { dur: 35, label: 'OVERHEAD CAM' }, flyby: { dur: 38, label: 'FLYBY CAM' } };
-const CAM_ORDER = ['orbit', 'top', 'flyby'];
+const CAMS = { orbit: { dur: 45, label: 'ORBIT CAM' }, top: { dur: 35, label: 'OVERHEAD CAM' }, flyby: { dur: 38, label: 'FLYBY CAM' }, cupola: { dur: 50, label: 'CUPOLA CAM' } };
+const CAM_ORDER = ['orbit', 'top', 'flyby', 'cupola'];
+const CUT_CAMS = ['flyby', 'cupola'];   // cameras not tied to the outside orbit: cut through black
 function dipBlack() {   // quick cinematic cut through black
   const f = $('fade'); f.style.transition = 'none'; f.style.opacity = '1'; void f.offsetWidth;
   f.style.transition = 'opacity .7s ease-out'; f.style.opacity = '0';
 }
 function setCam(mode, now) {
-  const wasFly = tour.mode === 'flyby';
+  const wasCut = CUT_CAMS.includes(tour.mode);
   tour.mode = mode; tour.modeStart = now; tour.fb = null;
-  if (wasFly || mode === 'flyby') { dipBlack(); tour.O = null; }
+  if (wasCut || CUT_CAMS.includes(mode)) { dipBlack(); tour.O = null; tour.cup = null; }
 }
 function tourCamera(s, dt, now) {
   const d = (12 + 4 * Math.sin(now / 1000 / 53)) / RE;   // 8–16 km (5–10 mi)
@@ -1357,7 +1405,7 @@ function tourCamera(s, dt, now) {
   // arrival: the next stop is close and above the station's horizon
   const ns = stops[0], arriving = ns && ns.t - now < 110000 && ns.t - now > -45000 && ns.place.v.clone().sub(s.p).dot(Y) < 0 && ns.place.v.dot(Y) > 0.94;
   if (arriving) {
-    if (tour.mode === 'flyby') setCam('orbit', now);
+    if (tour.mode === 'flyby') setCam('orbit', now);   // the Cupola stays: you look at the target through the windows
     if (!tour.target || tour.target.place !== ns.place) { tour.target = ns; tour.scanStart = now; tour.wx = null; fetchTargetWx(ns); cityZoom(ns.place); } else tour.target = ns;
   } else {
     if (tour.target && tour.fade < .02) tour.target = null;
@@ -1367,6 +1415,27 @@ function tourCamera(s, dt, now) {
   tour.fade += ((arriving ? 1 : 0) - tour.fade) * (1 - Math.exp(-dt / .8));
   tour.fov = 40;
 
+  // cupola: inside the dome looking down and out; the head drifts, and turns toward a target on arrival
+  if (tour.mode === 'cupola') {
+    iss.updateMatrixWorld(true);
+    const qW = cupola.getWorldQuaternion(new THREE.Quaternion()), pos = cupola.localToWorld(new THREE.Vector3(0, .5, 0));
+    let yaw = now / 1000 * 2 * Math.PI / 90 + az, pitch = .45 + .2 * Math.sin(now / 1000 / 11) + tilt * .6;
+    if (arriving) {
+      const ld = ns.place.v.clone().sub(pos).normalize().applyQuaternion(qW.clone().invert());
+      yaw = Math.atan2(ld.z, ld.x); pitch = Math.min(1.1, Math.acos(Math.max(-1, Math.min(1, -ld.y))));
+    }
+    if (!tour.cup) tour.cup = { yaw, pitch };
+    const kk = 1 - Math.exp(-dt / (arriving ? 1.2 : 3));
+    tour.cup.yaw += wrap180((yaw - tour.cup.yaw) / DEG) * DEG * kk; tour.cup.pitch += (pitch - tour.cup.pitch) * kk;
+    const p = tour.cup.pitch, y = tour.cup.yaw;
+    const dir = new THREE.Vector3(Math.sin(p) * Math.cos(y), -Math.cos(p), Math.sin(p) * Math.sin(y)).applyQuaternion(qW);
+    camera.position.copy(pos);
+    const cu = X.clone().addScaledVector(dir, -X.dot(dir)); if (cu.length() < .05) cu.copy(Z);
+    camera.up.copy(cu.normalize()); camera.lookAt(pos.clone().add(dir));
+    camera.near = .03 / (RE * 1000); tour.fov = 80; tour.O = null;
+    return arriving;
+  }
+  tour.cup = null;
   // flyby: a fixed point in space 8–16 km off the station's path; the station streaks past
   if (!arriving && tour.mode === 'flyby') {
     if (!tour.fb || now > tour.fb.end) {
