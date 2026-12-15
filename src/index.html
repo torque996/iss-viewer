@@ -1,0 +1,186 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>ISS live view</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+:root{--ink:#e9eef6;--dim:#94a1b4;--panel:rgba(7,10,16,.66);--line:rgba(255,255,255,.12);--acc:#6ad7ff;--warm:#ffb15e}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0;height:100%;background:#020305;color:var(--ink);font:14px/1.45 "IBM Plex Sans",system-ui,sans-serif;overflow:hidden}
+#c{position:fixed;inset:0;width:100%;height:100%;display:block;cursor:grab;touch-action:none}
+#c:active{cursor:grabbing}
+.panel{position:fixed;background:var(--panel);backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);border:1px solid var(--line);border-radius:12px;padding:14px 16px}
+.num{font-family:"IBM Plex Mono",ui-monospace,monospace;font-variant-numeric:tabular-nums}
+h1{margin:0;font-size:20px;font-weight:600;letter-spacing:-.01em;line-height:1.1}
+.sub{color:var(--dim);font-size:12.5px}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<canvas id="c" aria-label="Live 3D view looking down on the International Space Station above Earth"></canvas>
+
+<style>
+#info{top:16px;left:16px;width:300px;max-width:calc(100vw - 32px)}
+#info .head{display:flex;align-items:center;gap:10px;margin-bottom:10px}
+.dot{width:9px;height:9px;border-radius:50%;background:#ff5a4f;box-shadow:0 0 0 4px rgba(255,90,79,.18);flex:none}
+.dot.on{background:#4fe08a;box-shadow:0 0 0 4px rgba(79,224,138,.18)}
+dl{display:grid;grid-template-columns:92px minmax(0,1fr);gap:4px 10px;margin:0}
+dt{color:var(--dim);font-size:12.5px}
+dd{margin:0;font-size:13.5px}
+#place{font-size:15px;font-weight:500;margin:2px 0 10px}
+.sep{height:1px;background:var(--line);margin:10px 0}
+#wx b{font-weight:500}
+@media(max-width:640px){#info{width:auto;right:16px;padding:10px 12px}#info dl{grid-template-columns:80px minmax(0,1fr)}.hideSm{display:none}}
+</style>
+<section id="info" class="panel">
+  <div class="head"><span id="live" class="dot"></span><div><h1>ISS live view</h1><div class="sub num" id="utc">—</div></div></div>
+  <div class="sub">Currently over</div>
+  <div id="place">Locating…</div>
+  <dl>
+    <dt>Position</dt><dd class="num" id="pos">—</dd>
+    <dt>Altitude</dt><dd class="num" id="alt">—</dd>
+    <dt>Speed</dt><dd class="num" id="spd">—</dd>
+    <dt>Ground</dt><dd id="ground">—</dd>
+    <dt>Station</dt><dd id="sunlit">—</dd>
+    <dt>Moon</dt><dd id="moon">—</dd>
+  </dl>
+  <div class="sep"></div>
+  <div class="sub">Weather below the station</div>
+  <div id="wx">Loading…</div>
+</section>
+
+<style>
+#ctl{width:auto}
+#ctl label{display:flex;justify-content:space-between;color:var(--dim);font-size:12.5px;margin-top:10px}
+#ctl label:first-child{margin-top:0}
+input[type=range]{width:100%;accent-color:var(--acc);height:28px;margin:2px 0 0}
+.btns{display:flex;flex-wrap:wrap;gap:6px;margin-top:12px}
+button{font:inherit;font-size:12.5px;color:var(--ink);background:rgba(255,255,255,.07);border:1px solid var(--line);border-radius:8px;padding:7px 10px;min-height:34px;cursor:pointer}
+button[aria-pressed=true]{background:rgba(106,215,255,.18);border-color:rgba(106,215,255,.55)}
+button:focus-visible,input:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+
+</style>
+
+<style>
+#src{left:16px;bottom:16px;max-width:min(560px,calc(100vw - 350px));padding:10px 14px;font-size:12px;color:var(--dim)}
+#src b{color:var(--ink);font-weight:500}
+#bar{position:fixed;top:0;left:0;height:3px;width:0;background:var(--acc);transition:width .3s,opacity .6s}
+@media(max-width:640px){#src{display:none}}
+</style>
+<section id="src" class="panel">
+  <div><b>Clouds</b> <span id="srcClouds">loading geostationary infrared…</span></div>
+  <div><b>Surface</b> Esri World Imagery (Esri, Maxar, Earthstar Geographics) near the station, NASA Blue Marble elsewhere; Europe/Africa/India from VIIRS NOAA‑20 (<span id="srcViirs">—</span>) · night lights: VIIRS Black Marble</div>
+  <div><b>Sharp area</b> <span id="srcDetail">loading…</span></div>
+  <div><b>Night</b> airglow and moonlight computed · aurora from <span id="srcAur">loading NOAA forecast…</span> · lightning is simulated inside the coldest live storm tops (real storms, invented flash timing)</div>
+  <div><b>Rendering</b> station: NASA ISS 3D model (NASA‑3D‑Resources, IGOAL) · sky and haze: physically based Rayleigh/Mie/ozone scattering</div>
+  <div><b>Orbit</b> <span id="srcTle">—</span> · drag to tilt/rotate, scroll to zoom, double‑click to reset</div>
+</section>
+<div id="bar"></div>
+
+<style>
+#rcol{position:fixed;top:16px;right:16px;bottom:16px;width:300px;display:flex;flex-direction:column;gap:10px;overflow-y:auto;pointer-events:none;scrollbar-width:thin}
+#rcol>*{pointer-events:auto;flex:none}
+#rcol #ctl{margin-top:auto}
+#rcol .panel{position:static}
+#music .mrow{display:flex;align-items:center;gap:8px;margin:8px 0 6px}
+#music select{flex:1;font:inherit;font-size:13px;color:var(--ink);background:rgba(255,255,255,.07);border:1px solid var(--line);border-radius:8px;padding:6px 8px;min-height:34px}
+#music select option{background:#0b0f17}
+#music button{display:grid;place-items:center;width:38px;height:34px;padding:0;flex:none}
+#music button:disabled{opacity:.35;cursor:default}
+#music input[type=range]{flex:1}
+#mNow{font-size:14px;font-weight:500}
+#mCredit{font-size:11.5px;margin-top:6px;color:var(--dim);line-height:1.4}
+#rcol .k{color:var(--dim);font-size:12.5px}
+#stopName{font-size:20px;font-weight:600;line-height:1.15;margin:2px 0 2px;letter-spacing:-.01em}
+#stopEta{font-size:26px;font-weight:500;color:var(--acc);margin:6px 0 2px}
+#stopThen{margin-top:8px;padding-top:8px;border-top:1px solid var(--line);font-size:12.5px;color:var(--dim)}
+#stopLabel{position:fixed;left:0;top:0;pointer-events:none;font-size:12px;font-weight:500;color:#fff;background:rgba(7,10,16,.7);border:1px solid rgba(106,215,255,.5);border-radius:6px;padding:2px 7px;white-space:nowrap;transform:translate(-50%,-150%);display:none}
+#exitImm{position:fixed;top:16px;right:16px;opacity:0;pointer-events:none;transition:opacity .5s;background:rgba(7,10,16,.55);backdrop-filter:blur(6px)}
+body.imm #exitImm.show{opacity:1;pointer-events:auto}
+body.imm .panel,body.imm #bar,body.imm #stopLabel{display:none!important}
+body.imm #c{cursor:default}
+@media(max-width:640px){#rcol{left:16px;right:16px;width:auto;top:auto;max-height:58vh}#rcol .panel{padding:10px 12px}#rcol #ctl{margin-top:0}#stopThen,#mCredit,#mBy{display:none}#info dl,#info .sep,#info .sub:not(.num),#wx{display:none}}
+</style>
+<div id="rcol">
+<section id="stop" class="panel" aria-live="polite">
+  <div class="k" id="stopKind">Next stop</div>
+  <div id="stopName">Calculating…</div>
+  <div class="k" id="stopWhere"></div>
+  <div class="num" id="stopEta"></div>
+  <div class="k" id="stopHow"></div>
+  <div id="stopThen"></div>
+</section>
+<section id="music" class="panel" aria-label="Music">
+  <div class="mrow" style="margin-top:0">
+    <label class="k" for="mCh" style="flex:none">Music</label>
+    <select id="mCh"><option value="orch">The Planets · orchestral</option><option value="synth">Synth drift · generative</option><option value="deep">Deep space · Saturn signals</option></select>
+  </div>
+  <div id="mNow">Paused</div>
+  <div class="k" id="mBy"></div>
+  <div class="mrow"><button id="mPlay" aria-label="Play music"></button><button id="mNext" aria-label="Next track"></button><input id="mVol" type="range" min="0" max="100" value="60" aria-label="Music volume"></div>
+  <div id="mCredit"></div>
+</section>
+<section id="ctl" class="panel">
+  <label for="zoom"><span>Camera height above ISS</span><span class="num" id="zoomv"></span></label>
+  <input id="zoom" type="range" min="0" max="1000" value="768">
+  <label for="size"><span>Station size</span><span class="num" id="sizev"></span></label>
+  <input id="size" type="range" min="0" max="1000" value="676">
+  <div class="btns">
+    <button id="bHead" aria-pressed="true">Heading up</button>
+    <button id="bTop">Top-down</button>
+    <button id="bClouds" aria-pressed="true">Live clouds</button>
+    <button id="bGeo" aria-pressed="true">True-colour clouds</button>
+    <button id="bEsri" aria-pressed="true">Esri terrain</button>
+    <button id="bTrack" aria-pressed="true">Ground track</button>
+    <button id="bTrue">True scale close-up</button>
+    <button id="bAur" aria-pressed="true">Aurora</button>
+    <button id="bLight" aria-pressed="true">Lightning</button>
+    <button id="bUnits" aria-pressed="false">Units: metric</button>
+    <button id="bQual">Quality: Medium</button>
+    <button id="bImm">Immersion mode (I)</button>
+  </div>
+</section>
+</div>
+<div id="stopLabel"></div>
+<style>
+#scan{position:fixed;left:0;top:0;pointer-events:none;display:none;color:#7df3ff;font:12px/1.55 "IBM Plex Mono",ui-monospace,monospace;letter-spacing:.05em;text-shadow:0 0 6px rgba(80,230,255,.75);will-change:transform}
+body.imm #scan.on{display:block}
+#scan svg{position:absolute;left:-60px;top:-60px;width:120px;height:120px;overflow:visible}
+#scan .brk{transform:scale(1.7);opacity:.3;transition:transform .9s cubic-bezier(.2,.8,.2,1),opacity .9s}
+#scan.locked .brk{transform:scale(1);opacity:1}
+#scan .spin{animation:spin 6s linear infinite}
+#scan .spin2{animation:spin 10s linear infinite reverse}
+@keyframes spin{to{transform:rotate(360deg)}}
+#scan .lead{stroke-dasharray:4 3}
+#scanBox{position:absolute;left:84px;top:-170px;width:300px;padding:10px 14px;background:rgba(2,16,24,.55);border:1px solid rgba(110,240,255,.55);clip-path:polygon(0 0,calc(100% - 14px) 0,100% 14px,100% 100%,14px 100%,0 calc(100% - 14px));box-shadow:inset 0 0 24px rgba(60,200,255,.12)}
+#scan.flip #scanBox{left:-384px}
+#scan.flip .lead{transform:scaleX(-1)}
+#scanBox div{min-height:1.55em;white-space:pre}
+#scanBox div:nth-child(1){opacity:.8}
+#scanBox div:nth-child(2){font-size:19px;font-weight:500;letter-spacing:.08em;line-height:1.3;white-space:normal}
+#scanBox div:nth-child(3){opacity:.75}
+#ticker{position:fixed;left:50%;bottom:22px;transform:translateX(-50%);font:12.5px "IBM Plex Mono",ui-monospace,monospace;letter-spacing:.14em;color:rgba(170,240,255,.8);text-shadow:0 0 6px rgba(80,230,255,.55);display:none;pointer-events:none;white-space:nowrap;max-width:94vw;overflow:hidden;text-overflow:ellipsis}
+body.imm #ticker{display:block}
+#fade{position:fixed;inset:0;background:#000;opacity:0;pointer-events:none}
+@media(max-width:640px){#scanBox{width:230px;left:-115px;top:70px;font-size:11px}#scan.flip #scanBox{left:-115px}#scan .lead{display:none}}
+</style>
+<div id="scan" aria-hidden="true">
+  <svg viewBox="-60 -60 120 120">
+    <g class="spin"><circle r="30" fill="none" stroke="currentColor" stroke-width="1.2" stroke-dasharray="7 5" opacity=".85"/></g>
+    <g class="spin2"><circle r="40" fill="none" stroke="currentColor" stroke-width=".8" stroke-dasharray="2 10" opacity=".6"/></g>
+    <g class="brk" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M-52 -30V-52H-30M30 -52H52V-30M52 30V52H30M-30 52H-52V30"/></g>
+    <circle r="2.6" fill="currentColor"/>
+    <path class="lead" d="M44 -44L84 -84H98" fill="none" stroke="currentColor" stroke-width="1"/>
+  </svg>
+  <div id="scanBox"><div></div><div></div><div></div><div></div><div></div><div></div><div></div><div></div><div></div></div>
+</div>
+<div id="ticker" aria-live="off"></div>
+<div id="fade"></div>
+<button id="exitImm">Exit immersion (I or Esc) · M plays or pauses music</button>
+
+<script type="module" src="./main.js"></script>
+</body>
+</html>

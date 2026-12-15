@@ -2,7 +2,27 @@
 
 A single-page, real-time 3D view looking down on the International Space Station as it orbits Earth. Everything on screen is driven by live data: the station's position, the clouds below it, day and night, the aurora, and the weather under the station.
 
-Open `index.html` in a desktop browser (Chrome, Edge, Safari or Firefox) with an internet connection. There is no build step and no server; the page loads its two libraries from public CDNs and fetches all data directly from the sources below.
+Open `index.html` in a desktop browser (Chrome, Edge, Safari or Firefox) with an internet connection. It is a single self-contained file (about 13 MB, because the NASA station model is built in); no server is needed, and all data is fetched directly from the sources below.
+
+## Rendering
+
+- Linear HDR pipeline (three.js r187, WebGL 2): half-float render target with 4× MSAA, bloom on the brightest highlights (sun glint, city lights), AgX tone mapping.
+- Physically based atmosphere: single scattering with Rayleigh, Mie and ozone, computed per pixel. It gives the blue haze over the ground, the glowing limb, and the reddened sunlight near the terminator.
+- NASA's ISS model (NASA-3D-Resources, IGOAL) with PBR materials and self-shadowing. Its solar-array joints (alpha) and gimbals (beta) turn the wings to face the sun. Earthshine and a reflection environment light it from below.
+- A floating origin keeps the station in metre-scale precision at true size.
+- **Quality** button (Low / Medium / High) sets resolution, bloom, shadow resolution and atmosphere sample counts. The choice is remembered.
+
+## Building from source
+
+The editable source is in `src/` (`src/main.js`, `src/index.html`, `src/assets/iss.glb`).
+
+```
+npm install
+npm run build     # writes dist/index.html and copies it to ./index.html
+npm run dev       # live-reload development server
+```
+
+`tools/prepare-model.mjs` rebuilds `src/assets/iss.glb` from NASA's full model (96 MB) with gltf-transform. It converts the model to metres in the station frame, drops handrail and detail parts, compresses textures to 512 px WebP, and applies meshopt compression.
 
 ## Features
 
@@ -53,7 +73,8 @@ Open `index.html` in a desktop browser (Chrome, Edge, Safari or Firefox) with an
 | Weather | Open-Meteo | |
 | Place names | BigDataCloud reverse geocoding (free client API) | |
 | Music | Wikimedia Commons | US Air Force Band and US Marine Band recordings (works of the US government, public domain); NASA/JPL/University of Iowa Saturn radio recordings (public domain) |
-| Libraries | three.js r128, satellite.js 5.0.0 | Loaded from cdnjs and jsdelivr |
+| Station model | NASA-3D-Resources: International Space Station (IGOAL) | NASA; reduced for the web |
+| Libraries | three.js r187, satellite.js 5.0.0 | Bundled with Vite |
 
 ## Notes
 
