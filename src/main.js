@@ -7,6 +7,7 @@ import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import issModelUrl from './assets/iss.glb?url';
+import { buildCupola } from './cupola.js';
 
 {
 const $ = id => document.getElementById(id);
@@ -28,6 +29,11 @@ const fmtTemp = c => imperial ? Math.round(c * 9 / 5 + 32) + '°F' : Math.round(
 const fmtRain = mm => imperial ? (mm / 25.4).toFixed(2) + ' in' : mm + ' mm';
 
 /* ---------- renderer / scene ---------- */
+// Logarithmic depth computes log2(1 + w). The scene is in Earth radii, where 1 m is 1.6e-7: "1 + w" rounds away
+// in 32-bit floats and nearby surfaces z-fight. Scale w by 1e6 first (and adjust the constant to match the far plane).
+THREE.ShaderChunk.logdepthbuf_vertex = THREE.ShaderChunk.logdepthbuf_vertex.replace('vFragDepth = 1.0 + gl_Position.w;', 'vFragDepth = 1.0 + gl_Position.w * 1e6;');
+THREE.ShaderChunk.logdepthbuf_fragment = THREE.ShaderChunk.logdepthbuf_fragment.replace('log2( vFragDepth ) * logDepthBufFC * 0.5',
+  'log2( vFragDepth ) / log2( ( exp2( 2.0 / logDepthBufFC ) - 1.0 ) * 1e6 + 1.0 )');
 // Linear HDR rendering: scene → half-float target (4× MSAA) → bloom → AgX tone mapping + sRGB.
 const renderer = new THREE.WebGLRenderer({ canvas: $('c'), antialias: false, logarithmicDepthBuffer: true, powerPreference: 'high-performance' });
 renderer.toneMapping = THREE.AgXToneMapping; renderer.toneMappingExposure = 1.0;
@@ -297,6 +303,7 @@ const sun = new THREE.DirectionalLight(0xfff4e6, 6); world.add(sun); world.add(s
 sun.shadow.bias = -0.0008;
 const earthshine = new THREE.DirectionalLight(0x9fc4ff, 0.3); world.add(earthshine); world.add(earthshine.target);
 const ambient = new THREE.AmbientLight(0x8090a8, 0.02); world.add(ambient);
+for (const l of [sun, earthshine, ambient]) l.layers.enable(2);
 // reflection environment for the station's metal and foil: bright Earth below, black space above
 const pmrem = new THREE.PMREMGenerator(renderer);
 {
@@ -402,51 +409,10 @@ const nasa = { root: null, alpha: [], beta: [], cupola: null };
 }
 
 /* ---------- the Cupola: 7-window observation dome on Node 3's Earth-facing port (true scale, metres) ---------- */
-const cupola = new THREE.Group();
-{
-  const white = new THREE.MeshStandardMaterial({ color: 0xeeeeea, roughness: .65, metalness: .1 });
-  const node3 = new THREE.Mesh(new THREE.CylinderGeometry(2.2, 2.2, 7, 24), white); node3.rotation.x = Math.PI / 2; node3.position.set(-1.5, 0, -5.5); procISS.add(node3);
-  const panel = new THREE.MeshStandardMaterial({ color: 0xe9e7e1, roughness: .85, metalness: .05, emissive: 0x2a2a27, side: THREE.DoubleSide });
-  const frameM = new THREE.MeshStandardMaterial({ color: 0x3b3f46, roughness: .4, metalness: .7, emissive: 0x0a0b0c, side: THREE.DoubleSide });
-  const glass = new THREE.MeshBasicMaterial({ color: 0x9fd8ff, transparent: true, opacity: .05, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending });
-  const rail = new THREE.MeshStandardMaterial({ color: 0x5d7088, roughness: .5, metalness: .4 });
-  const screen = new THREE.MeshStandardMaterial({ color: 0x0a1118, emissive: 0x123a58, roughness: .3 });
-  const H = 1.5, Rb = 1.35, Rt = .62;
-  const hex = (r, y) => Array.from({ length: 6 }, (_, k) => new THREE.Vector3(r * Math.cos(k * Math.PI / 3 + Math.PI / 6), y, r * Math.sin(k * Math.PI / 3 + Math.PI / 6)));
-  const B = hex(Rb, 0), T = hex(Rt, -H);
-  const mesh = (pos, mat) => { const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.computeVertexNormals(); cupola.add(new THREE.Mesh(g, mat)); };
-  function ring(q, f1, f2, mat) {   // band between the quad inset by f1 and by f2 toward its centre
-    const c = q.reduce((s, v) => s.add(v), new THREE.Vector3()).multiplyScalar(.25);
-    const o = q.map(v => v.clone().lerp(c, f1)), i = q.map(v => v.clone().lerp(c, f2)), pos = [];
-    for (let k = 0; k < 4; k++) { const a = o[k], b = o[(k + 1) % 4], ci = i[(k + 1) % 4], d = i[k]; pos.push(...a.toArray(), ...b.toArray(), ...ci.toArray(), ...a.toArray(), ...ci.toArray(), ...d.toArray()); }
-    mesh(pos, mat); return i;
-  }
-  for (let k = 0; k < 6; k++) {   // six trapezoidal side windows
-    const q = [B[k], B[(k + 1) % 6], T[(k + 1) % 6], T[k]];
-    ring(q, 0, .15, panel); const w = ring(q, .15, .23, frameM);
-    mesh([...w[0].toArray(), ...w[1].toArray(), ...w[2].toArray(), ...w[0].toArray(), ...w[2].toArray(), ...w[3].toArray()], glass);
-  }
-  const flat = g => { g.rotateX(Math.PI / 2); g.translate(0, -H, 0); return g; };
-  const hs = new THREE.Shape(T.map(v => new THREE.Vector2(v.x, v.z))); const hole = new THREE.Path(); hole.absarc(0, 0, .48, 0, Math.PI * 2, true); hs.holes.push(hole);
-  cupola.add(new THREE.Mesh(flat(new THREE.ShapeGeometry(hs, 48)), panel));                   // central panel
-  cupola.add(new THREE.Mesh(flat(new THREE.RingGeometry(.40, .48, 64)), frameM));            // 80 cm window frame
-  cupola.add(new THREE.Mesh(flat(new THREE.CircleGeometry(.40, 64)), glass));
-  const wall = new THREE.Mesh(new THREE.CylinderGeometry(Rb * 1.03, Rb * 1.03, .9, 48, 1, true), panel); wall.position.y = .45; cupola.add(wall);
-  const coll = new THREE.Shape(); coll.absarc(0, 0, Rb * 1.03, 0, Math.PI * 2, false);   // collar closing the gap between hexagon and round hatch
-  coll.holes.push(new THREE.Path(B.map(v => new THREE.Vector2(v.x, v.z))));
-  const cg = new THREE.ShapeGeometry(coll, 48); cg.rotateX(Math.PI / 2); cupola.add(new THREE.Mesh(cg, panel));
-  const hatch = new THREE.Mesh(new THREE.TorusGeometry(Rb * 1.01, .045, 8, 48), frameM); hatch.rotation.x = Math.PI / 2; cupola.add(hatch);
-  for (const k of [0, 2, 4]) {   // handrails along the base
-    const a = B[k], b = B[(k + 1) % 6], m = a.clone().add(b).multiplyScalar(.5).multiplyScalar(.9); m.y = .12;
-    const r = new THREE.Mesh(new THREE.CylinderGeometry(.016, .016, a.distanceTo(b) * .6, 8), rail);
-    r.position.copy(m); r.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), b.clone().sub(a).normalize()); cupola.add(r);
-  }
-  for (const [k, dy] of [[1, .32], [3, .3]]) {   // robotic workstation screens near the hatch
-    const a = B[k], b = B[(k + 1) % 6], m = a.clone().add(b).multiplyScalar(.5).multiplyScalar(.93); m.y = dy;
-    const s = new THREE.Mesh(new THREE.BoxGeometry(.3, .19, .02), screen); s.position.copy(m); s.lookAt(0, dy - .1, 0); cupola.add(s);
-  }
-  cupola.position.set(-1.5, -2.2, -5.5); iss.add(cupola);
-}
+{ const white = new THREE.MeshStandardMaterial({ color: 0xeeeeea, roughness: .65, metalness: .1 });
+  const node3 = new THREE.Mesh(new THREE.CylinderGeometry(2.2, 2.2, 7, 24), white); node3.rotation.x = Math.PI / 2; node3.position.set(-1.5, 0, -5.5); procISS.add(node3); }
+const cupolaKit = buildCupola(maxAniso), cupola = cupolaKit.group;
+cupola.position.set(-1.5, -2.2, -5.5); cupola.visible = false; iss.add(cupola);
 
 /* ---------- aurora: NOAA OVATION forecast drawn on stacked shells 100–260 km up ---------- */
 const aurC = mkCanvas(360, 181, '#000'), aurTex = new THREE.CanvasTexture(aurC);
@@ -1284,8 +1250,21 @@ $('bQual').addEventListener('click', () => { const k = Object.keys(QUALITY); qua
 applyQuality();
 $('bUnits').addEventListener('click', () => { imperial = !imperial; try { localStorage.setItem('issUnits', imperial ? 'imperial' : 'metric'); } catch (e) {} unitLabel(); readZoom(); renderWx(); renderDetail(); });
 const resetView = () => { az = 0; tilt = 0; };
-$('bTop').addEventListener('click', resetView);
-$('bTrue').addEventListener('click', () => { $('size').value = 0; readSize(); $('zoom').value = 99; readZoom(); });
+// Top-down and True-scale are toggles: their buttons show when that view is active, and a second press goes back
+let prevView = null, prevScale = null;
+const isTop = () => Math.abs(tilt) < 0.02, isTrue = () => +$('size').value === 0 && +$('zoom').value === 99;
+function syncViewButtons() { $('bTop').setAttribute('aria-pressed', isTop()); $('bTrue').setAttribute('aria-pressed', isTrue()); }
+$('bTop').addEventListener('click', () => {
+  if (isTop() && prevView) { az = prevView.az; tilt = prevView.tilt; prevView = null; }
+  else { prevView = { az, tilt }; resetView(); }
+  syncViewButtons();
+});
+$('bTrue').addEventListener('click', () => {
+  if (isTrue() && prevScale) { $('size').value = prevScale.size; $('zoom').value = prevScale.zoom; prevScale = null; }
+  else { prevScale = { size: $('size').value, zoom: $('zoom').value }; $('size').value = 0; $('zoom').value = 99; }
+  readSize(); readZoom(); syncViewButtons();
+});
+setInterval(syncViewButtons, 250);
 const cv = $('c'); const ptrs = new Map(); let pinch0 = 0, zoom0 = 0;
 cv.addEventListener('pointerdown', e => { cv.setPointerCapture(e.pointerId); ptrs.set(e.pointerId, { x: e.clientX, y: e.clientY }); if (ptrs.size === 2) { const [a, b] = [...ptrs.values()]; pinch0 = Math.hypot(a.x - b.x, a.y - b.y); zoom0 = +$('zoom').value; } });
 cv.addEventListener('pointermove', e => {
@@ -1386,7 +1365,7 @@ function tourCamera(s, dt, now) {
   // cupola: inside the dome looking down and out; the head drifts, and turns toward a target on arrival
   if (tour.mode === 'cupola') {
     iss.updateMatrixWorld(true);
-    const qW = cupola.getWorldQuaternion(new THREE.Quaternion()), pos = cupola.localToWorld(new THREE.Vector3(0, .5, 0));
+    const qW = cupola.getWorldQuaternion(new THREE.Quaternion()), pos = cupola.localToWorld(new THREE.Vector3(0, -.12, 0));
     let yaw = now / 1000 * 2 * Math.PI / 90 + az, pitch = .45 + .2 * Math.sin(now / 1000 / 11) + tilt * .6;
     if (arriving) {
       const ld = ns.place.v.clone().sub(pos).normalize().applyQuaternion(qW.clone().invert());
@@ -1579,12 +1558,23 @@ function frame(ts) {
   { const k = iss.scale.x, Q = QUALITY[quality], day = Math.max(0, Y.dot(sunDir));
     sun.intensity = shadow ? 0 : SUN_E.value;
     sun.position.copy(s.p).addScaledVector(sunDir, 150 * k); sun.target.position.copy(s.p);
-    sun.castShadow = Q.shadow > 0 && !shadow;
+    const inCup = immersive && tour.mode === 'cupola';
+    cupola.visible = inCup;
+    // inside the Cupola the shadow map is focused on the dome, so sunlight falls through the windows in sharp patches
+    const smap = inCup ? Math.max(Q.shadow, 1024) : Q.shadow;
+    sun.castShadow = smap > 0 && !shadow;
     if (sun.castShadow) {
-      if (sun.shadow.mapSize.x !== Q.shadow) { sun.shadow.mapSize.set(Q.shadow, Q.shadow); sun.shadow.map?.dispose(); sun.shadow.map = null; }
-      const c = sun.shadow.camera; c.left = c.bottom = -62 * k; c.right = c.top = 62 * k; c.near = 50 * k; c.far = 260 * k; c.updateProjectionMatrix();
-      sun.shadow.normalBias = 0.12 * k;
+      if (sun.shadow.mapSize.x !== smap) { sun.shadow.mapSize.set(smap, smap); sun.shadow.map?.dispose(); sun.shadow.map = null; }
+      const c = sun.shadow.camera, e = inCup ? 1.9 : 62;
+      if (inCup) { cupola.getWorldPosition(sun.target.position); sun.position.copy(sun.target.position).addScaledVector(sunDir, 150 * k); }
+      c.left = c.bottom = -e * k; c.right = c.top = e * k; c.near = (inCup ? 90 : 50) * k; c.far = (inCup ? 210 : 260) * k; c.updateProjectionMatrix();
+      sun.shadow.normalBias = (inCup ? 0.02 : 0.12) * k; sun.shadow.bias = inCup ? -0.0006 : -0.0008;
     }
+    // interior LED lamps (physical point lights: intensity scales with the square of the model scale)
+    for (const L of cupolaKit.lamps) L.intensity = inCup ? 0.3 * k * k : 0;
+    // the eye adapts: inside the Cupola on the night side the exposure opens up
+    const expT = inCup && shadow ? 3.5 : 1;
+    renderer.toneMappingExposure += (expT - renderer.toneMappingExposure) * Math.min(1, dt * 0.8);
     earthshine.position.copy(s.p).addScaledVector(Y, -150 * k); earthshine.target.position.copy(s.p);
     earthshine.intensity = 0.02 + 0.5 * day;
     scene.environmentIntensity = 0.03 + 1.2 * day; }
@@ -1629,6 +1619,11 @@ function frame(ts) {
   camE.value.copy(camera.position);
   world.position.copy(s.p).negate(); camera.position.sub(s.p);
   scene.updateMatrixWorld(true);
+  if (cupola.visible) {   // refresh the window reflections (the cube camera works in metres, so lamps use metre units)
+    const k = iss.scale.x; for (const L of cupolaKit.lamps) L.intensity = 0.3;
+    cupolaKit.updateReflections(renderer, scene);
+    for (const L of cupolaKit.lamps) L.intensity = 0.3 * k * k;
+  }
   composer.render();
   world.position.set(0, 0, 0); camera.position.add(s.p); camera.updateMatrixWorld(); scene.updateMatrixWorld(true);
 }

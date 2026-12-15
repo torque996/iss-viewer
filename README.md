@@ -9,7 +9,8 @@ Open `index.html` in a desktop browser (Chrome, Edge, Safari or Firefox) with an
 - Linear HDR pipeline (three.js r187, WebGL 2): half-float render target with 4× MSAA, bloom on the brightest highlights (sun glint, city lights), AgX tone mapping.
 - Physically based atmosphere: single scattering with Rayleigh, Mie and ozone, computed per pixel. It gives the blue haze over the ground, the glowing limb, and the reddened sunlight near the terminator.
 - NASA's ISS model (NASA-3D-Resources, IGOAL) with PBR materials and self-shadowing. Its solar-array joints (alpha) and gimbals (beta) turn the wings to face the sun. Earthshine and a reflection environment light it from below.
-- A floating origin keeps the station in metre-scale precision at true size.
+- A floating origin keeps the station in metre-scale precision at true size. The logarithmic depth buffer is rescaled so surfaces a millimetre apart don't flicker.
+- Detailed Cupola interior: the 80 cm top window and six trapezoidal side windows with bolted frames and seals, glass that tints the view and reflects the interior, shutter cranks, handrails, window labels, the Robotic Workstation (two laptops, control panel, hand controllers), a tethered camera, cables, stowage and LED lamps. Sunlight falls through the windows in sharp patches. On the night side the view brightens, the way your eyes adjust.
 - **Quality** button (Low / Medium / High) sets resolution, bloom, shadow resolution and atmosphere sample counts. The choice is remembered.
 
 ## Building from source
