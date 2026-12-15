@@ -7,6 +7,7 @@ Open `index.html` in a desktop browser (Chrome, Edge, Safari or Firefox) with an
 ## Features
 
 - **Live orbit:** SGP4 propagation of the latest NORAD two-line elements, with the ground track for the past 50 and next 95 minutes, altitude, speed and countdown to the next orbital sunrise or sunset.
+- **Smooth clouds:** cloud images are upsampled with a bicubic filter. When you're close, swirled fractal detail at about 2–15 km roughens the cloud edges so they look natural rather than blocky; cloud cores and clear sky are left as observed.
 - **Live Earth:** geostationary infrared clouds (GOES-East, GOES-West, Himawari-9, about 25–35 minutes old) and daytime true-colour clouds from GOES GeoColor over the Americas and Pacific. Europe, Africa and India use the day's VIIRS satellite pass.
 - **Sharp patch around the station:** high-resolution imagery loads around the station and follows it, down to about 300 m per pixel. Terrain comes from Esri World Imagery or NASA Blue Marble.
 - **Day and night:** a real-time terminator with twilight colours, sun glint, city lights, airglow on the limb, and moonlight from the Moon's actual position and phase. The Moon itself appears in the sky at true size and distance.
