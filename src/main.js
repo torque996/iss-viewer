@@ -1443,7 +1443,11 @@ async function fetchTargetWx(ns) {
 
 function tourHud(s, now) {
   const t = tour.target, box = $('scan');
-  scanMesh.visible = !!t && tour.fade > .01; scanMat.uniforms.uFade.value = tour.fade;
+  // the scanner disc and rings run only while scanning; once complete they fade out and the square brackets stay
+  const done = t ? Math.min(1, Math.max(0, ((now - tour.scanStart) / 1000 - SCAN_SECS) / 0.8)) : 0;
+  const discFade = tour.fade * (1 - done);
+  scanMesh.visible = !!t && discFade > .01; scanMat.uniforms.uFade.value = discFade;
+  box.classList.toggle('done', done > 0);
   if (!t) { box.classList.remove('on'); return tourTicker(s, now); }
   const v = t.place.v;
   scanMesh.position.copy(v).multiplyScalar(1.0006); scanMesh.lookAt(v.clone().multiplyScalar(2)); scanMesh.scale.setScalar(SCAN_KM / RE);

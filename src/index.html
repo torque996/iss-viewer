@@ -151,6 +151,8 @@ body.imm #scan.on{display:block}
 #scan svg{position:absolute;left:-60px;top:-60px;width:120px;height:120px;overflow:visible}
 #scan .brk{transform:scale(1.7);opacity:.3;transition:transform .9s cubic-bezier(.2,.8,.2,1),opacity .9s}
 #scan.locked .brk{transform:scale(1);opacity:1}
+#scan .scanning{transition:opacity .8s}
+#scan.done .scanning{opacity:0}
 #scan .spin{animation:spin 6s linear infinite}
 #scan .spin2{animation:spin 10s linear infinite reverse}
 @keyframes spin{to{transform:rotate(360deg)}}
@@ -169,10 +171,10 @@ body.imm #ticker{display:block}
 </style>
 <div id="scan" aria-hidden="true">
   <svg viewBox="-60 -60 120 120">
-    <g class="spin"><circle r="30" fill="none" stroke="currentColor" stroke-width="1.2" stroke-dasharray="7 5" opacity=".85"/></g>
-    <g class="spin2"><circle r="40" fill="none" stroke="currentColor" stroke-width=".8" stroke-dasharray="2 10" opacity=".6"/></g>
+    <g class="scanning"><g class="spin"><circle r="30" fill="none" stroke="currentColor" stroke-width="1.2" stroke-dasharray="7 5" opacity=".85"/></g>
+    <g class="spin2"><circle r="40" fill="none" stroke="currentColor" stroke-width=".8" stroke-dasharray="2 10" opacity=".6"/></g></g>
     <g class="brk" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M-52 -30V-52H-30M30 -52H52V-30M52 30V52H30M-30 52H-52V30"/></g>
-    <circle r="2.6" fill="currentColor"/>
+    <circle class="scanning" r="2.6" fill="currentColor"/>
     <path class="lead" d="M44 -44L84 -84H98" fill="none" stroke="currentColor" stroke-width="1"/>
   </svg>
   <div id="scanBox"><div></div><div></div><div></div><div></div><div></div><div></div><div></div><div></div><div></div></div>
